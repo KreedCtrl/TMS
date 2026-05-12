@@ -1,0 +1,11 @@
+Project: Transportation Management System (TMS)
+Tech Stack:
+- Frontend: React, TypeScript, Tailwind CSS, Vite, Lucide React.
+- Backend: Python, FastAPI, SQLAlchemy, SQLite, Pydantic.
+
+Architecture Rules:
+1. Frontend uses a Lifted State architecture. Order data is kept in `OrderEntry.tsx` and passed down via props to tabs (StopsTab, GeneralTab, etc.). Do not use local states for core order data in child components.
+2. Backend uses strict Pydantic schemas. Always ensure `response_model` is defined in FastAPI routes.
+3. Use Lucide React for all icons.
+4. UI is based on a clean, dense, data-entry heavy design (similar to professional logistics software). Do not add unnecessary paddings; keep it compact.
+5. All API calls should go through `src/services/api.ts`.

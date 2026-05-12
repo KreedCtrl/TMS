@@ -15,9 +15,11 @@ interface StopItem {
    type: any;
    name: string;
    address: string;
+   address2: string;
    city: string;
    state: string;
    zip: string;
+   splitPairId?: number;
    contactName: string;
    phone: string;
    email: string;
@@ -84,10 +86,90 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
          alert("Cannot delete stop. Minimum 2 stops required.");
          return;
       }
-      const newStops = stops.filter(s => s.id !== currentStop.id);
-      setStops(newStops);
-      // Selectam primul stop ramas ca sa nu ramana selectia in aer
-      setSelectedId(newStops[0].id);
+      const pairId = currentStop.splitPairId;
+      const filtered = stops.filter((s) => {
+         if (s.id === currentStop.id) return false;
+         if (pairId != null && s.splitPairId === pairId) return false;
+         return true;
+      });
+      const seq = resequenceStops(filtered);
+      setStops(seq);
+      setSelectedId(seq[0]?.id ?? selectedId);
+   };
+
+   const makeEmptyStop = (sequence: number, type: string, splitPairId?: number): StopItem => ({
+      id: Date.now() + Math.floor(Math.random() * 1000),
+      sequence,
+      type,
+      name: '',
+      address: '',
+      address2: '',
+      city: '',
+      state: '',
+      zip: '',
+      splitPairId,
+      contactName: '',
+      phone: '',
+      email: '',
+      dateFrom: '',
+      timeFrom: '',
+      dateTill: '',
+      timeTill: '',
+      status: 'PENDING',
+      miles: 0,
+      isStrict: false,
+      refs: [],
+      comments: [],
+      notes: '',
+   });
+
+   const resequenceStops = (items: StopItem[]) =>
+      items.map((stop, idx) => ({ ...stop, sequence: idx + 1 }));
+
+   const handleAddBelow = () => {
+      const idx = stops.findIndex(s => s.id === currentStop.id);
+      if (idx < 0) return;
+      const inserted = makeEmptyStop(idx + 2, 'DEL');
+      const next = resequenceStops([...stops.slice(0, idx + 1), inserted, ...stops.slice(idx + 1)]);
+      setStops(next);
+      setSelectedId(inserted.id);
+   };
+
+   const handleAddAbove = () => {
+      const idx = stops.findIndex(s => s.id === currentStop.id);
+      if (idx < 0) return;
+      const inserted = makeEmptyStop(idx + 1, 'PU');
+      const next = resequenceStops([...stops.slice(0, idx), inserted, ...stops.slice(idx)]);
+      setStops(next);
+      setSelectedId(inserted.id);
+   };
+
+   const handleMove = (direction: 'up' | 'down') => {
+      const idx = stops.findIndex(s => s.id === currentStop.id);
+      if (idx < 0) return;
+      if (direction === 'up' && idx === 0) return;
+      if (direction === 'down' && idx === stops.length - 1) return;
+      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+      const next = [...stops];
+      const [moved] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, moved);
+      setStops(resequenceStops(next));
+   };
+
+   const handleSplitLoad = () => {
+      const idx = stops.findIndex(s => s.id === currentStop.id);
+      if (idx < 0) return;
+      const pairId = Date.now();
+      const splitPu = makeEmptyStop(idx + 1, 'SPLIT-PU', pairId);
+      const splitDrop = makeEmptyStop(idx + 2, 'SPLIT-DROP', pairId);
+      const next = resequenceStops([
+         ...stops.slice(0, idx + 1),
+         splitPu,
+         splitDrop,
+         ...stops.slice(idx + 1),
+      ]);
+      setStops(next);
+      setSelectedId(splitPu.id);
    };
 
    // --- LOGICA REFS & COMMENTS (Tabelele mici) ---
@@ -142,15 +224,15 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
 
             <div className="p-3 border-b border-gray-300 bg-white grid grid-cols-3 gap-2 shadow-sm z-10">
                <div className="flex flex-col gap-2">
-                  <button disabled={!isEditing} className={`${toolBtnBase} bg-green-50 text-green-700 border-green-200 hover:bg-green-100`}><Plus size={14} strokeWidth={3} className="rotate-180" /> Add Above</button>
-                  <button disabled={!isEditing} className={`${toolBtnBase} bg-green-50 text-green-700 border-green-200 hover:bg-green-100`}><Plus size={14} strokeWidth={3} /> Add Below</button>
+                  <button disabled={!isEditing} onClick={handleAddAbove} className={`${toolBtnBase} bg-green-50 text-green-700 border-green-200 hover:bg-green-100`}><Plus size={14} strokeWidth={3} className="rotate-180" /> Add Above</button>
+                  <button disabled={!isEditing} onClick={handleAddBelow} className={`${toolBtnBase} bg-green-50 text-green-700 border-green-200 hover:bg-green-100`}><Plus size={14} strokeWidth={3} /> Add Below</button>
                </div>
                <div className="flex flex-col gap-2">
-                  <button disabled={!isEditing} className={`${toolBtnBase} bg-blue-50 text-[#0052cc] border-blue-200 hover:bg-blue-100`}><ArrowUp size={14} strokeWidth={2.5} /> Move Up</button>
-                  <button disabled={!isEditing} className={`${toolBtnBase} bg-blue-50 text-[#0052cc] border-blue-200 hover:bg-blue-100`}><ArrowDown size={14} strokeWidth={2.5} /> Move Down</button>
+                  <button disabled={!isEditing} onClick={() => handleMove('up')} className={`${toolBtnBase} bg-blue-50 text-[#0052cc] border-blue-200 hover:bg-blue-100`}><ArrowUp size={14} strokeWidth={2.5} /> Move Up</button>
+                  <button disabled={!isEditing} onClick={() => handleMove('down')} className={`${toolBtnBase} bg-blue-50 text-[#0052cc] border-blue-200 hover:bg-blue-100`}><ArrowDown size={14} strokeWidth={2.5} /> Move Down</button>
                </div>
                <div className="flex flex-col gap-2">
-                  <button disabled={!isEditing} className={`${toolBtnBase} bg-orange-50 text-orange-700 border-orange-200 hover:bg-orange-100`}><Split size={14} strokeWidth={2.5} /> Split Load</button>
+                  <button disabled={!isEditing} onClick={handleSplitLoad} className={`${toolBtnBase} bg-orange-50 text-orange-700 border-orange-200 hover:bg-orange-100`}><Split size={14} strokeWidth={2.5} /> Split Load</button>
                   <button disabled={!isEditing} onClick={handleDeleteStop} className={`${toolBtnBase} bg-red-50 text-red-600 border-red-200 hover:bg-red-100`}><Trash2 size={14} strokeWidth={2.5} /> Delete</button>
                </div>
             </div>
@@ -165,7 +247,7 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                      <div className="flex justify-between">
                         <div className="flex flex-col gap-1 overflow-hidden">
                            <div className="flex items-center gap-2 mb-1">
-                              <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded text-white ${stop.type === 'PU' ? 'bg-green-600' : 'bg-red-600'}`}>{stop.type} #{stop.sequence}</span>
+                              <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded text-white ${String(stop.type).includes('PU') ? 'bg-green-600' : String(stop.type).includes('DEL') || String(stop.type).includes('DROP') ? 'bg-red-600' : 'bg-gray-600'}`}>{stop.type} #{stop.sequence}</span>
                               <span className={`text-[10px] font-bold px-1.5 rounded border uppercase ${stop.status === 'DONE' ? 'bg-green-100 text-green-700 border-green-200' : 'bg-gray-100 text-gray-500 border-gray-200'}`}>{stop.status}</span>
                            </div>
                            <div className="font-bold text-[#172b4d] text-sm truncate" title={stop.name}>{stop.name}</div>
@@ -183,7 +265,7 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                            </div>
                         </div>
                      </div>
-                     <div className={`absolute left-0 top-0 bottom-0 w-1.5 rounded-l ${stop.type === 'PU' ? 'bg-green-600' : 'bg-red-600'}`}></div>
+                     <div className={`absolute left-0 top-0 bottom-0 w-1.5 rounded-l ${String(stop.type).includes('PU') ? 'bg-green-600' : String(stop.type).includes('DEL') || String(stop.type).includes('DROP') ? 'bg-red-600' : 'bg-gray-600'}`}></div>
                   </div>
                ))}
             </div>
@@ -193,7 +275,7 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
          <div className="flex-1 bg-white overflow-y-auto flex flex-col relative">
             <div className="sticky top-0 bg-[#f4f5f7] border-b border-gray-300 px-6 h-12 flex justify-between items-center shrink-0 z-20">
                <h2 className="text-base font-bold text-[#172b4d] flex items-center gap-2">
-                  <span className={`text-white text-xs px-1.5 py-0.5 rounded ${currentStop.type === 'PU' ? 'bg-green-600' : 'bg-red-600'}`}>{currentStop.type}</span>
+                  <span className={`text-white text-xs px-1.5 py-0.5 rounded ${String(currentStop.type).includes('PU') ? 'bg-green-600' : String(currentStop.type).includes('DEL') || String(currentStop.type).includes('DROP') ? 'bg-red-600' : 'bg-gray-600'}`}>{currentStop.type}</span>
                   Stop #{currentStop.sequence} Details
                </h2>
                <div className="flex items-center gap-2">
@@ -217,6 +299,8 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                         >
                            <option value="PU">Pickup</option>
                            <option value="DEL">Delivery</option>
+                           <option value="SPLIT-PU">Split Pickup</option>
+                           <option value="SPLIT-DROP">Split Drop</option>
                         </select>
                      </div>
                      <div className="flex-1">
@@ -328,7 +412,17 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                   </div>
 
                   {/* RAND 4: Address 2 */}
-                  <div><label className={labelClass}>Address 2</label><input disabled={!isEditing} type="text" className={inputClass} placeholder="Building/Dock..." /></div>
+                  <div>
+                     <label className={labelClass}>Address 2</label>
+                     <input
+                        disabled={!isEditing}
+                        type="text"
+                        className={inputClass}
+                        placeholder="Building/Dock..."
+                        value={currentStop.address2 || ''}
+                        onChange={(e) => updateField('address2', e.target.value)}
+                     />
+                  </div>
 
                   {/* RAND 4: Phone & Email */}
                   <div className="flex gap-4">
@@ -363,9 +457,18 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
 
                   {/* RAND 5: City/State/Zip (Read Only) */}
                   <div className="grid grid-cols-3 gap-2">
-                     <div className="col-span-1"><label className={labelClass}>City</label><input disabled={true} type="text" className={`${inputClass} bg-gray-100 text-gray-700`} value={currentStop.city} readOnly /></div>
-                     <div className="col-span-1"><label className={labelClass}>State</label><input disabled={true} type="text" className={`${inputClass} bg-gray-100 text-gray-700`} value={currentStop.state} readOnly /></div>
-                     <div className="col-span-1"><label className={labelClass}>Zip</label><input disabled={true} type="text" className={`${inputClass} bg-gray-100 text-gray-700`} value={currentStop.zip} readOnly /></div>
+                     <div className="col-span-1">
+                        <label className={labelClass}>City</label>
+                        <input disabled={!isEditing} type="text" className={inputClass} value={currentStop.city} onChange={(e) => updateField('city', e.target.value)} />
+                     </div>
+                     <div className="col-span-1">
+                        <label className={labelClass}>State</label>
+                        <input disabled={!isEditing} type="text" className={inputClass} value={currentStop.state} onChange={(e) => updateField('state', e.target.value)} />
+                     </div>
+                     <div className="col-span-1">
+                        <label className={labelClass}>Zip</label>
+                        <input disabled={!isEditing} type="text" className={inputClass} value={currentStop.zip} onChange={(e) => updateField('zip', e.target.value)} />
+                     </div>
                   </div>
 
                </div>
@@ -417,7 +520,13 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                               {currentStop.comments && currentStop.comments.map(c => (
                                  <tr key={c.id}>
                                     <td className="p-0 border-r border-gray-200">
-                                       <select disabled={!isEditing} className="w-full px-1 py-1.5 border-none bg-transparent focus:ring-0 font-medium text-gray-800 text-[11px]" value={c.type} onChange={(e) => updateCommentField(c.id, 'type', e.target.value)}><option>Driver Note</option><option>Internal</option></select>
+                                       <select disabled={!isEditing} className="w-full px-1 py-1.5 border-none bg-transparent focus:ring-0 font-medium text-gray-800 text-[11px]" value={c.type} onChange={(e) => updateCommentField(c.id, 'type', e.target.value)}>
+                                          <option>Internal</option>
+                                          <option>Driver Note</option>
+                                          <option>Billing</option>
+                                          <option>Customer</option>
+                                          <option>Other</option>
+                                       </select>
                                     </td>
                                     <td className="p-0 border-r border-gray-200"><input disabled={!isEditing} className="w-full px-2 py-1.5 border-none bg-transparent focus:ring-0 text-gray-800" value={c.text} onChange={(e) => updateCommentField(c.id, 'text', e.target.value)} /></td>
                                     <td className="p-0 text-center"><button disabled={!isEditing} onClick={() => deleteComment(c.id)} className="text-gray-400 hover:text-red-600 disabled:opacity-0 p-1"><X size={14} /></button></td>

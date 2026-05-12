@@ -9,12 +9,11 @@ interface SidebarProps {
 // 2. Adaugam props in functie
 export function Sidebar({ activePage, onNavigate }: SidebarProps) {
 
-  // Helper pentru stilul butoanelor (Activ vs Inactiv)
   const getButtonClass = (pageName: string) => {
     const isActive = activePage === pageName;
     return `w-12 h-12 flex items-center justify-center rounded-xl transition-all cursor-pointer mb-3 ${isActive
-        ? 'bg-[#0052cc] text-white shadow-lg shadow-blue-900/20' // Stil Activ
-        : 'text-[#6B778C] hover:bg-white hover:text-[#0052cc] hover:shadow-sm' // Stil Inactiv
+        ? 'bg-[#0052cc] text-white shadow-lg shadow-blue-900/20'
+        : 'text-[#6B778C] hover:bg-white hover:text-[#0052cc] hover:shadow-sm'
       }`;
   };
 

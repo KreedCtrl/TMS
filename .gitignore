@@ -3,7 +3,7 @@ frontend/node_modules/
 dist/
 frontend/dist/
 TASKS_AND_OBSERVATIONS.md
-.cursorrules
+log.txt
 
 __pycache__/
 *.pyc

@@ -1,0 +1,281 @@
+Tool Bar{
+    1. Create {
+        TYPE [Button]
+        ACTIVE [Always in idle/VIEW mode]
+        DESCRIPTION [
+            Clear all fields and allow editing. Sets order number to 'NEW'.
+            Changes toolbar buttons: 'Create' becomes 'Save', 'Update' becomes 'Discard'.
+        ]
+    }
+
+    2. Update {
+        TYPE [Button]
+        ACTIVE [If an existing Order is selected/loaded]
+        DESCRIPTION [
+            Keep all field values but make them editable. 
+            Changes toolbar buttons: 'Create' becomes 'Save', 'Update' becomes 'Discard'.
+        ]
+    }
+
+    3. Search {
+        TYPE [Button]
+        ACTIVE [Always in idle/VIEW mode]
+        DESCRIPTION [
+            Clears all fields and makes them editable to accept search criteria.
+            Specific fields change behavior: 'Status' and 'Added By' become dropdowns or multi-select.
+            Supports logical elements/wildcards like '*' for fuzzy search (e.g., "10*str*" finds "10 street").
+        ]
+    }
+
+    4 & 5. "<" and ">" (Pagination) {
+        TYPE [Buttons]
+        ACTIVE [After a search is executed and returns multiple results]
+        DESCRIPTION [
+            Navigates between the results of the search without opening the list view.
+        ]
+    }
+
+    6. List {
+        TYPE [Button]
+        ACTIVE [After a search is executed]
+        DESCRIPTION [
+            Opens a popout window/data grid displaying high-level details of searched orders 
+            (Order #, Dispatch, Customer, Rate, Origin, Destination, Weight, Statuses). 
+            Allows direct selection of an order to load it into the Order Entry screen.
+        ]
+    }
+
+    7. Other {
+        TYPE [Dropdown Button]
+        ACTIVE [Always in idle mode]
+        DESCRIPTION [
+            Context menu for additional actions: TONU(Truck Ordered Not Used), Copy Order, Print BOL (Bill of Lading), View Audit Trail, etc.
+        ]
+    }
+
+    8. Problems {
+        TYPE [Button]
+        ACTIVE [If an Order is selected]
+        DESCRIPTION [
+            Highlights visually (colored) if active problems exist. 
+            Opens a popout window with reference grid: Problem ID, Name, Comments, Status (Open/Resolved).
+        ]
+    }
+
+    9. OS&D (Over, Short & Damaged) {
+        TYPE [Button]
+        ACTIVE [If an Order is selected]
+        DESCRIPTION [
+            Similar to 'Problems', but specifically for freight exceptions (Over, Short, Damaged, Rejected).
+            Includes fields: Units affected, Type of units, Comment, Claim Status.
+        ]
+    }
+
+    10. Void Order / Available Order {
+        TYPE [Button]
+        ACTIVE [Only in UPDATE mode]
+        DESCRIPTION [
+            Quick toggle to change load status. If order is valid, voids it. If voided, returns it to 'AVAILABLE'.
+        ]
+    }
+}
+
+Main menu{
+    1. Order # {
+        TYPE [Text Input]
+        STATE [Read-only AUTOINCREMENT]
+        DESCRIPTION [
+            Auto-generated system ID (e.g., 000001). 
+            Displays "NEW" during creation.
+        ]
+    }
+
+    2. Customer Order (Ref) {
+        TYPE [Text Input]
+        STATE [Editable in Create/Edit/Search]
+        DESCRIPTION [
+            Mandatory field. The broker's or customer's reference/load number.
+            System checks for duplicates and displays a warning icon (flashing) if the ref already exists.
+        ]
+    }
+
+    3. Dispatch {
+        TYPE [Text Input + Search Button]
+        STATE [Read-only text, clickable button in Create/Edit/Search]
+        DESCRIPTION [
+            Mandatory field.
+            The internal user managing the load. Opens `DispatcherSelectModal` to pick from the database.
+        ]
+    }
+
+    4. Customer {
+        TYPE [Text Input + Search Button]
+        STATE [Read-only text, clickable button in Create/Edit/Search]
+        DESCRIPTION [
+            Mandatory field.
+            The paying party/broker. Opens `CustomerSelectModal` to pick from the database.
+        ]
+    }
+
+    5. Added By {
+        TYPE [Text / Search Button]
+        STATE [System-filled (Read-only). Editable dropdown in Search mode]
+        DESCRIPTION [
+            The userstamp who created the order (e.g., Admin, Catalin Raileanu).
+        ]
+    }
+
+    6. Added At {
+        TYPE [Date-Time string / Date Picker]
+        STATE [System-filled (Read-only). Date-picker in Search mode]
+        DESCRIPTION [
+            Timestamp of order creation.
+        ]
+    }
+
+    7. Load Status {
+        TYPE [Visual Badge / Dropdown]
+        STATE [Badge in View/Edit. Dropdown in Search mode]
+        VALUES [AVAILABLE, PREASSIGNED, IN PROGRESS, DELIVERED, TONU, VOID]
+        DESCRIPTION [
+            Current operational state of the load. 
+        ]
+    }
+
+    8. Invoice Status {
+        TYPE [Visual Badge / Dropdown]
+        STATE [Badge in View/Edit. Dropdown in Search mode]
+        VALUES [UNBILLABLE, PENDING, DRAFT, SENT, PARTIAL, PAID, OVERDUE, CLAIM, REJECTED]
+        DESCRIPTION [
+            Current financial state of the load.
+        ]
+    }
+
+    9. Hold Status {
+        TYPE [Toggle / Checkbox]
+        STATE [Clickable in Edit/Create]
+        DESCRIPTION [
+            Places the order on operational or accounting hold. Changes UI to alert users (Red borders).
+        ]
+    }
+
+    10. Hold By {
+        TYPE [Text]
+        STATE [System-filled]
+        DESCRIPTION [
+            Records which user placed the order on hold.
+        ]
+    }
+
+    11. Hold Reason {
+        TYPE [Text Input]
+        STATE [Mandatory & Editable ONLY if Hold Status is ON]
+        DESCRIPTION [
+            Explanation for why the load is held (e.g., "Waiting for revised rate con").
+        ]
+    }
+}
+
+Stops{
+A. All Stops (Left Panel) {
+    DESCRIPTION [
+        List view of the route. Shows Sequence, Type (PU/DEL), Location Name, City, Date/Time, and Miles.
+    ]
+    ACTIONS [
+        - Add Above / Add Below: Inserts a new stop in the sequence.
+        - Move Up / Move Down: Reorders stops.
+        - Split Load: Splits freight between stops. If one is deleted, the 2nd it's also deleted 
+        - Delete: Removes stop (Rules
+            Load it's always start with PU and end with DEL.
+            Can't have less the 2 stops.
+        ).
+    ]
+}
+
+B. Stop Details (Right Panel) {
+    1. Type: [Dropdown] Pickup (PU) or Delivery (DEL), for SPLIT-PU and DEL are always .
+    2. Search Location: [Button] Opens `LocationSearchModal` to auto-fill address data.
+    3. Strict Appt: [Toggle] Marks if the appointment time is rigid (FCFS vs Appt).
+    4. Location Name: [Text Input] Facility name.
+    5. Scheduled Between: [Date & Time Inputs] 'Date/Time From' and 'Date/Time Till'. From is Mandatory
+    6. Address 1 & 2, City, State, Zip: [Text Inputs] Auto-filled from search but manually adjustable.
+    7. Contact Name, Phone, Email: [Text Inputs] Specific contact for the warehouse/dock.
+    
+    C. References & Freight Table {
+        TYPE [Data Grid]
+        DESCRIPTION [Table for stop-specific numbers (e.g., Pickup #, PO #, Seal #). Fields: Type, Value, Units.]
+    }
+    
+    D. Comments / Instructions Table {
+        TYPE [Data Grid]
+        DESCRIPTION [Table for dock instructions. Fields: Type (Internal, Driver Note), Note text.]
+    }
+}
+}
+
+Genera{
+    1. Cargo Details {
+        - Freight Type: [Modal Select] (e.g., General Freight, Refrigerated, Produce etc.).
+        - Hazmat: [Checkbox] Flags load as hazardous materials.
+        - High Value: [Checkbox] Flags load for insurance purposes.
+        - Weight (lbs): [Numeric Input] Total gross weight.
+        - Pallets / Cases: [Numeric Input] Freight count.
+    }
+
+    2. Requirements {
+        - Equipment Required: [Modal Select] (e.g., 53' Dry Van, Reefer, Flatbed).
+        - Temperature Control: [Toggle Block]
+            * Active only if Reefer/Temp-controlled freight is selected.
+            * F/C Toggle: Switches between Fahrenheit and Celsius.
+            * Min Temp / Max Temp: [Numeric Input].
+            * Precool: [Numeric Input] Target temp for empty trailer before loading.
+    }
+
+    General References{
+        Add Ref add new field with columns TypeDropDown Value DeleteRowButton
+        Types Pickup# Delivery# BOL# Appt# Customer# and CustomTypes (can be empty)
+    }
+    Order Instruction / Comments{
+        Add Note add new field with columns TypeDropDown Value DeleteRowButton
+        Types Internal, Billing, Driver, Customer and Other (can be empty)
+    }
+}
+
+Rating{
+        1. Billing{
+            Rate Method. Drop down, Flat Rate, Quantity or Distance
+            Rate filed. 
+            Units field. if flat 1, if Quantity or Distance its editable
+            Total Rate = Base * Units
+            Revision# AUTOINCREMENT
+            Total linehoaul (Total rate + Additional charges)
+    }
+
+    2. Carrier / Driver Pay (Accounts Payable) {
+        Will add later.
+    }
+
+    Additional Charges{
+        Button Add will open a window with setting to save a new row with charge
+        Button Edit will open selected charge to make changes, we can save or Discard
+        Button Delete will delete selected row
+        Window fields{
+            Type selector Lumper fee, Gate fee, Escort fee, Restach fee, Extra stop and etc. Mandatory for row
+            Description text field
+            Icon if we have file added or Not
+            Driver Pay on/off
+            Rate of charge
+            Drv Pay Rate
+        }
+    }
+
+    Expenses{
+        Simmilar to additional charges
+        Button add to charges will open window additonal charges with info from expenese row 
+    }
+}
+
+
+
+
+

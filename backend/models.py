@@ -53,6 +53,9 @@ class Order(Base):
     dispatcher = Column(String)
     
     status = Column(String, default="AVAILABLE")
+    invoice_status = Column(String, default="UNBILLABLE")
+    added_by = Column(String, nullable=True)
+    added_at = Column(DateTime, nullable=True)
     is_hold = Column(Boolean, default=False)
     hold_by = Column(String, nullable=True)     
     hold_reason = Column(String, nullable=True) 
@@ -72,8 +75,10 @@ class Order(Base):
     
     rate_method = Column(String, default="Flat Rate")
     rate = Column(Float, default=0.0)
+    rate_units = Column(Float, default=1.0)
     bill_to = Column(String)
     revision = Column(Integer, default=1)
+    general_meta = Column(String, nullable=True)
     
     truck_id = Column(String, nullable=True)
     trailer_id = Column(String, nullable=True)
@@ -109,6 +114,7 @@ class Stop(Base):
     time_till = Column(String, nullable=True)
     
     notes = Column(String, nullable=True)
+    extra_json = Column(String, nullable=True)
 
     order = relationship("Order", back_populates="stops")
 

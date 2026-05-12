@@ -11,14 +11,12 @@ interface OrderHeaderProps {
    onToggleHold: () => void;
    onOpenCustomer?: () => void;
    onOpenDispatch?: () => void;
+   isRefDuplicate?: boolean;
 }
 
-export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer, onOpenDispatch }: OrderHeaderProps) {
+export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer, onOpenDispatch, isRefDuplicate }: OrderHeaderProps) {
    const isEditing = mode === 'EDIT' || mode === 'CREATE';
    const isSearchMode = mode === 'SEARCH';
-
-   // Verificam duplicate
-   const isRefDuplicate = data?.refNumber === 'CUST-DUPLICATE';
 
    // --- STILURI ---
    const labelClass = "block text-[11px] text-[#5e6c84] font-bold uppercase tracking-wider mb-1";
@@ -39,8 +37,10 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
       if (!status) return null;
       switch (status) {
          case 'AVAILABLE': return <Timer size={14} />;
+         case 'PREASSIGNED': return <Timer size={14} />;
          case 'IN PROGRESS': return <Truck size={14} />;
          case 'DELIVERED': return <CheckCircle2 size={14} />;
+         case 'TONU': return <Truck size={14} />;
          case 'VOID': return <Ban size={14} />;
          default: return <Timer size={14} />;
       }
@@ -50,8 +50,15 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
       if (!status) return null;
       switch (status) {
          case 'UNBILLABLE': return <XCircle size={14} />;
+         case 'PENDING': return <FileText size={14} />;
+         case 'DRAFT': return <FileText size={14} />;
+         case 'SENT': return <FileText size={14} />;
+         case 'PARTIAL': return <DollarSign size={14} />;
          case 'INVOICED': return <FileText size={14} />;
          case 'PAID': return <DollarSign size={14} />;
+         case 'OVERDUE': return <XCircle size={14} />;
+         case 'CLAIM': return <AlertOctagon size={14} />;
+         case 'REJECTED': return <Ban size={14} />;
          default: return <FileText size={14} />;
       }
    };
@@ -68,7 +75,7 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
                      type="text"
                      // Daca e NEW (mod create), aratam gol vizual, dar pastram valoarea in spate
                      value={data?.orderNumber === 'NEW' ? '' : (data?.orderNumber || '')}
-                     placeholder={data?.orderNumber === 'NEW' ? "Auto-generated" : ""}
+                     placeholder={data?.orderNumber === 'NEW' ? "" : ""}
                      readOnly={!isSearchMode}
                      onChange={(e) => setData('orderNumber', e.target.value)}
                      className={searchInputClass}
@@ -85,7 +92,7 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
                         disabled={mode === 'VIEW'}
                         className={`${inputClass} ${isRefDuplicate ? 'border-red-500 bg-red-50 text-red-600' : ''}`}
                      />
-                     {isRefDuplicate && <AlertOctagon size={16} className="absolute right-2 top-2.5 text-red-600 animate-pulse" />}
+                     {!!isRefDuplicate && <AlertOctagon size={16} className="absolute right-2 top-2.5 text-red-600 animate-pulse" />}
                   </div>
                </div>
             </div>
@@ -201,8 +208,10 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
                      >
                         <option value="">Any Status</option>
                         <option value="AVAILABLE">Available</option>
+                        <option value="PREASSIGNED">Preassigned</option>
                         <option value="IN PROGRESS">In Progress</option>
                         <option value="DELIVERED">Delivered</option>
+                        <option value="TONU">TONU</option>
                         <option value="VOID">Void</option>
                      </select>
                   ) : (
@@ -225,8 +234,14 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
                         <option value="">Any Status</option>
                         <option value="UNBILLABLE">Unbillable</option>
                         <option value="PENDING">Pending</option>
+                        <option value="DRAFT">Draft</option>
+                        <option value="SENT">Sent</option>
+                        <option value="PARTIAL">Partial</option>
                         <option value="INVOICED">Invoiced</option>
                         <option value="PAID">Paid</option>
+                        <option value="OVERDUE">Overdue</option>
+                        <option value="CLAIM">Claim</option>
+                        <option value="REJECTED">Rejected</option>
                      </select>
                   ) : (
                      // BADGE IN REST
