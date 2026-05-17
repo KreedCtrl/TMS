@@ -17,7 +17,10 @@ export function FreightSelectModal({ isOpen, onClose, onSelect }: FreightSelectM
     useEffect(() => {
         if (isOpen) {
             api.getFreightTypes()
-                .then(data => setList(data))
+                .then(data => {
+                    const activeOnly = data.filter((e: any) => e.status !== 'INACTIVE');
+                    setList(activeOnly);
+                })
                 .catch(err => console.error("Error:", err));
         }
     }, [isOpen]);

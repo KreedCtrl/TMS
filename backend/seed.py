@@ -33,12 +33,9 @@ customers_data = [
     {"name": "Infinity Logistics Group, LLC", "mc_number": "1023420"},
 ]
 
-assets_data = [
-    {"truck": "9999", "trailer": "9003", "driver1": "Brian Wright", "driver2": ""},
-    {"truck": "10", "trailer": "953288", "driver1": "Desley Licorish", "driver2": ""},
-    {"truck": "20400", "trailer": "2003", "driver1": "Jean Ralph", "driver2": ""},
-    {"truck": "3637", "trailer": "237010", "driver1": "Johnny Almira", "driver2": "Alphonso Fuller"},
-]
+trucks_data = [{"unit_number": "TRK-101", "make_model": "Volvo VNL", "status": "ACTIVE"}]
+drivers_data = [{"name": "John Doe", "phone": "555-1234", "status": "ACTIVE"}]
+trailers_data = [{"unit_number": "TRL-500", "type": "Van", "status": "ACTIVE"}]
 
 freight_types = [
     {"name": "Freight All Kinds"},
@@ -170,7 +167,9 @@ def seed_data():
     db.query(models.DbDispatcher).delete()
     db.query(models.DbLocation).delete()
     db.query(models.DbCustomer).delete()
-    db.query(models.DbAsset).delete()
+    db.query(models.DbTruck).delete()
+    db.query(models.DbDriver).delete()
+    db.query(models.DbTrailer).delete()
     db.query(models.DbFreightType).delete()
     db.query(models.DbEquipmentType).delete()
     db.commit()
@@ -187,9 +186,13 @@ def seed_data():
     for c in customers_data:
         db.add(models.DbCustomer(**c))
 
-    print("Seeding Assets...")
-    for a in assets_data:
-        db.add(models.DbAsset(**a))
+    print("Seeding Trucks, Drivers, Trailers...")
+    for t in trucks_data:
+        db.add(models.DbTruck(**t))
+    for d in drivers_data:
+        db.add(models.DbDriver(**d))
+    for tr in trailers_data:
+        db.add(models.DbTrailer(**tr))
 
     print("Seeding Freight Types...")
     for f in freight_types:

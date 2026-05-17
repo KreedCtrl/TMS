@@ -16,7 +16,10 @@ export function LocationSearchModal({ isOpen, onClose, onSelect }: LocationSearc
    useEffect(() => {
       if (isOpen) {
          api.getLocations()
-            .then(data => setLocations(data));
+            .then(data => {
+               const activeOnly = data.filter((l: any) => l.status !== 'INACTIVE');
+               setLocations(activeOnly);
+            });
       }
    }, [isOpen]);
 

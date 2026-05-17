@@ -2,50 +2,104 @@ from datetime import datetime
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from typing import Any, List, Optional
 
-class FreightType(BaseModel):
-    id: int
-    name: str
-    class Config:
-        from_attributes = True
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from typing import Optional
 
-class EquipmentType(BaseModel):
-    id: int
-    name: str
-    class Config:
-        from_attributes = True
+# --- SCHEME RESURSE ---
 
-class Customer(BaseModel):
+class EquipmentTypeCreate(BaseModel):
+    name: str
+
+class EquipmentType(EquipmentTypeCreate):
     id: int
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+class FreightTypeCreate(BaseModel):
+    name: str
+
+class FreightType(FreightTypeCreate):
+    id: int
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+class CustomerCreate(BaseModel):
     name: str
     mc_number: Optional[str] = None
+    dot_number: Optional[str] = Field(default=None, validation_alias=AliasChoices("dot_number", "dotNumber"))
+    rating: str = "N"
     address: Optional[str] = None
-    class Config:
-        from_attributes = True
+    city: Optional[str] = None
+    state: Optional[str] = None
+    zip_code: Optional[str] = Field(default=None, validation_alias=AliasChoices("zip_code", "zipCode"))
+    status: str = "ACTIVE"
 
-class Dispatcher(BaseModel):
+class Customer(CustomerCreate):
     id: int
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+class DispatcherCreate(BaseModel):
     name: str
-    class Config:
-        from_attributes = True
+    office: Optional[str] = None
+    manager: Optional[str] = None
+    status: str = "ACTIVE"
 
-class Location(BaseModel):
+class Dispatcher(DispatcherCreate):
     id: int
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+class LocationCreate(BaseModel):
     name: str
     address: str
     city: str
     state: str
-    zip_code: str
-    class Config:
-        from_attributes = True
+    zip_code: str = Field(validation_alias=AliasChoices("zip_code", "zipCode"))
 
-class Asset(BaseModel):
+class Location(LocationCreate):
     id: int
-    truck: str
-    trailer: str
-    driver1: str
-    driver2: Optional[str] = None
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+class DriverCreate(BaseModel):
+    name: str
+    phone: Optional[str] = None
+    license_number: Optional[str] = None
+    status: str = "ACTIVE"
+
+class Driver(DriverCreate):
+    id: int
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+class TruckCreate(BaseModel):
+    unit_number: str = Field(validation_alias=AliasChoices("unit_number", "unitNumber"))
+    make_model: Optional[str] = None
+    vin: Optional[str] = None
+    plate_number: Optional[str] = Field(default=None, validation_alias=AliasChoices("plate_number", "plateNumber"))
+    status: str = "ACTIVE"
+
+class Truck(TruckCreate):
+    id: int
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+class TrailerCreate(BaseModel):
+    unit_number: str = Field(validation_alias=AliasChoices("unit_number", "unitNumber"))
+    type: Optional[str] = None
+    plate_number: Optional[str] = Field(default=None, validation_alias=AliasChoices("plate_number", "plateNumber"))
+    status: str = "ACTIVE"
+
+class Trailer(TrailerCreate):
+    id: int
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+class PowerUnitCreate(BaseModel):
+    name: str
+    truck_id: int = Field(validation_alias=AliasChoices("truck_id", "truckId"))
+    driver_id: int = Field(validation_alias=AliasChoices("driver_id", "driverId"))
+    driver2_id: Optional[int] = Field(default=None, validation_alias=AliasChoices("driver2_id", "driver2Id")) # NOU
+    trailer_id: Optional[int] = Field(default=None, validation_alias=AliasChoices("trailer_id", "trailerId"))
+    dispatcher_id: Optional[int] = Field(default=None, validation_alias=AliasChoices("dispatcher_id", "dispatcherId")) # NOU
+    status: str = "ACTIVE"
+
+class PowerUnit(PowerUnitCreate):
+    id: int
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 class HealthStatus(BaseModel):
     status: str
@@ -120,6 +174,11 @@ class OrderBase(BaseModel):
     refNumber: str = Field(validation_alias=AliasChoices("ref_number", "refNumber"))
     customer: str
     dispatcher: str
+
+    truck: Optional[str] = None
+    trailer: Optional[str] = None
+    driver1: Optional[str] = None
+    driver2: Optional[str] = None
 
     freightType: Optional[str] = Field(
         default=None,

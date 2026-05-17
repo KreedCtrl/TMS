@@ -17,8 +17,11 @@ export function CustomerSelectModal({ isOpen, onClose, onSelect }: CustomerSelec
     useEffect(() => {
         if (isOpen) {
             api.getCustomers()
-                .then(data => setCustomers(data))
-                .catch(err => console.error("Err:", err));
+                .then(data => {
+                    const activeOnly = data.filter((c: any) => c.status !== 'INACTIVE');
+                    setCustomers(activeOnly);
+                })
+                .catch(err => console.error("Error:", err));
         }
     }, [isOpen]);
 

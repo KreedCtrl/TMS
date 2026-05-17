@@ -13,13 +13,22 @@ class DbCustomer(Base):
     __tablename__ = "customers"
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String)
-    mc_number = Column(String)
+    mc_number = Column(String, nullable=True)
+    dot_number = Column(String, nullable=True)
+    rating = Column(String, default="N")
     address = Column(String, nullable=True)
+    city = Column(String, nullable=True)
+    state = Column(String, nullable=True)
+    zip_code = Column(String, nullable=True)
+    status = Column(String, default="ACTIVE")
 
 class DbDispatcher(Base):
     __tablename__ = "dispatchers"
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String)
+    office = Column(String, nullable=True)
+    manager = Column(String, nullable=True)
+    status = Column(String, default="ACTIVE")
 
 class DbLocation(Base):
     __tablename__ = "locations"
@@ -80,9 +89,10 @@ class Order(Base):
     revision = Column(Integer, default=1)
     general_meta = Column(String, nullable=True)
     
-    truck_id = Column(String, nullable=True)
-    trailer_id = Column(String, nullable=True)
-    driver_id = Column(String, nullable=True)
+    truck = Column(String, nullable=True)
+    trailer = Column(String, nullable=True)
+    driver1 = Column(String, nullable=True)
+    driver2 = Column(String, nullable=True)
 
     stops = relationship("Stop", back_populates="order", cascade="all, delete-orphan")
     logs = relationship("OrderLog", back_populates="order", cascade="all, delete-orphan")
@@ -139,3 +149,39 @@ class OrderLog(Base):
     timestamp = Column(DateTime, default=datetime.utcnow)
     
     order = relationship("Order", back_populates="logs")
+
+class DbDriver(Base):
+    __tablename__ = "drivers"
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, index=True)
+    phone = Column(String, nullable=True)
+    license_number = Column(String, nullable=True)
+    status = Column(String, default="ACTIVE")
+
+class DbTruck(Base):
+    __tablename__ = "trucks"
+    id = Column(Integer, primary_key=True, index=True)
+    unit_number = Column(String, unique=True, index=True)
+    make_model = Column(String, nullable=True)
+    vin = Column(String, nullable=True)
+    plate_number = Column(String, nullable=True)
+    status = Column(String, default="ACTIVE")
+
+class DbTrailer(Base):
+    __tablename__ = "trailers"
+    id = Column(Integer, primary_key=True, index=True)
+    unit_number = Column(String, unique=True, index=True)
+    type = Column(String, nullable=True) 
+    plate_number = Column(String, nullable=True)
+    status = Column(String, default="ACTIVE")
+
+class DbPowerUnit(Base):
+    __tablename__ = "power_units"
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String) 
+    truck_id = Column(Integer, ForeignKey("trucks.id"))
+    driver_id = Column(Integer, ForeignKey("drivers.id"))
+    driver2_id = Column(Integer, ForeignKey("drivers.id"), nullable=True)
+    trailer_id = Column(Integer, ForeignKey("trailers.id"), nullable=True)
+    dispatcher_id = Column(Integer, ForeignKey("dispatchers.id"), nullable=True)
+    status = Column(String, default="ACTIVE")

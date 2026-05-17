@@ -21,6 +21,10 @@ const emptyOrder = {
     refNumber: '',
     customer: '',
     dispatcher: '',
+    truck: '',
+    trailer: '',
+    driver1: '',
+    driver2: '',
     status: 'AVAILABLE',
     invoiceStatus: 'UNBILLABLE',
     freightType: '',
@@ -48,12 +52,12 @@ const emptyOrder = {
 };
 
 const createDefaultOrder = () => ({
-    ...emptyOrder, // Copiem tot ce e în emptyOrder
+    ...emptyOrder,
     orderNumber: 'NEW',
     status: 'AVAILABLE',
     invoiceStatus: 'UNBILLABLE',
-    addedBy: 'Admin', // Setăm userul default
-    addedAt: new Date().toISOString().slice(0, 16) // Generăm data exactă a creării
+    addedBy: 'Admin',
+    addedAt: null
 });
 
 const initialStops = [
@@ -107,15 +111,6 @@ const initialStops = [
     },
 ];
 
-const allowedStatuses = new Set([
-    'AVAILABLE',
-    'PREASSIGNED',
-    'IN PROGRESS',
-    'DELIVERED',
-    'TONU',
-    'VOID',
-]);
-
 function formatAddedAtForInput(raw: unknown): string {
     if (raw == null) return '';
     if (typeof raw === 'string') {
@@ -132,7 +127,31 @@ function formatAddedAtForInput(raw: unknown): string {
     }
 }
 
-export function OrderEntry() {
+const formatTMSDate = (dateStr: string | null | undefined) => {
+    if (!dateStr || dateStr === "") return "";
+
+    // Dacă este deja formatată manual (ex: la stopuri), o returnăm așa cum este
+    if (dateStr.includes('/') && !dateStr.includes('T')) return dateStr;
+
+    const date = new Date(dateStr);
+    if (isNaN(date.getTime())) return dateStr;
+
+    const dd = String(date.getDate()).padStart(2, '0');
+    const mm = String(date.getMonth() + 1).padStart(2, '0');
+    const yy = String(date.getFullYear()).slice(-2);
+    const hh = String(date.getHours()).padStart(2, '0');
+    const min = String(date.getMinutes()).padStart(2, '0');
+
+    // Rezultat: 05/12/26 1500
+    return `${dd}/${mm}/${yy} ${hh}${min}`;
+};
+
+interface OrderEntryProps {
+    targetOrderId?: number | null;
+    onClearTarget?: () => void;
+}
+
+export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {}) {
     const [mode, setMode] = useState<AppMode>('VIEW');
     const [activeTab, setActiveTab] = useState('stops');
 
@@ -155,6 +174,7 @@ export function OrderEntry() {
     const [listModalOpen, setListModalOpen] = useState(false);
     const [refDuplicate, setRefDuplicate] = useState(false);
     const refCheckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    //const refCheckTimer = useRef<NodeJS.Timeout | null>(null);
 
     const [isFreightOpen, setFreightOpen] = useState(false);
     const [isEquipOpen, setEquipOpen] = useState(false);
@@ -182,12 +202,18 @@ export function OrderEntry() {
         const rateMethod = headerData.rateMethod || 'Flat Rate';
         const rateUnits = rateMethod === 'Flat Rate' ? 1 : Number(headerData.rateUnits ?? 0) || 0;
 
+        // IMPORTANT: Pentru baza de date, addedAt trebuie să fie ISO.
+        // Dacă headerData.addedAt conține deja formatul scurt (din UI), 
+        // lăsăm backend-ul să decidă sau trimitem data curentă la Create.
+        let finalAddedAt = headerData.addedAt;
+        if (mode === 'CREATE' && (!finalAddedAt || finalAddedAt === "")) {
+            finalAddedAt = new Date().toISOString();
+        }
+
         return {
             ...headerData,
             addedBy: headerData.addedBy || 'Admin',
-            addedAt: (headerData.addedAt && headerData.addedAt !== "") 
-                ? headerData.addedAt 
-                : (mode === 'CREATE' ? new Date().toISOString() : null),
+            addedAt: finalAddedAt, // Trimitem ISO la server
             orderNumber: headerData.orderNumber || 'NEW',
             rateUnits,
             stops: stops.map((s, index) => ({
@@ -199,6 +225,7 @@ export function OrderEntry() {
                 city: s.city || '',
                 state: s.state || '',
                 zipCode: s.zip || '',
+                // Aici trimitem exact ce a scris utilizatorul (ex: 05/12/26)
                 dateFrom: s.dateFrom || '',
                 timeFrom: s.timeFrom || '',
                 dateTill: s.dateTill || '',
@@ -221,32 +248,72 @@ export function OrderEntry() {
         };
     };
 
+    // Transformă formatul dd.mm.yy și hhmm într-un obiect Date pentru comparare
+    const parseToDate = (dateStr: string, timeStr: string): Date | null => {
+        try {
+            // Presupunem format dd.mm.yy
+            const parts = dateStr.split('.');
+            if (parts.length !== 3) return null;
+
+            const d = parseInt(parts[0]);
+            const m = parseInt(parts[1]);
+            const y = 2000 + parseInt(parts[2]);
+            const hh = parseInt(timeStr.substring(0, 2));
+            const mm = parseInt(timeStr.substring(2, 4));
+
+            const date = new Date(y, m - 1, d, hh, mm);
+            return isNaN(date.getTime()) ? null : date;
+        } catch {
+            return null;
+        }
+    };
+
     const validateBeforeSave = () => {
-        if (!String(headerData.refNumber || '').trim()) return 'Customer Order (Ref) is required.';
-        if (!headerData.customer?.trim()) return 'Customer is required.';
-        if (!headerData.dispatcher?.trim()) return 'Dispatcher is required.';
-        const st = (headerData.status || '').trim().toUpperCase();
-        if (!allowedStatuses.has(st)) return 'Load status is invalid.';
-        if (headerData.isHold && !String(headerData.holdReason || '').trim()) {
-            return 'Hold Reason is required when Hold is ON.';
-        }
-        if (!Array.isArray(stops) || stops.length < 2) return 'Order must contain at least 2 stops.';
+        // 1. Validare Header
+        if (!headerData.refNumber?.trim()) { alert("Eroare: 'Customer Order (Ref)' este obligatoriu."); return false; }
+        if (!headerData.customer?.trim()) { alert("Eroare: Selectați un Customer."); return false; }
+        if (!headerData.dispatcher?.trim()) { alert("Eroare: Selectați un Dispatcher."); return false; }
 
-        const firstType = String(stops[0]?.type || '').trim().toUpperCase();
-        const lastType = String(stops[stops.length - 1]?.type || '').trim().toUpperCase();
-        if (firstType !== 'PU') return 'First stop must be PU.';
-        if (lastType !== 'DEL') return 'Last stop must be DEL.';
+        // Regex pentru formate
+        const dateRegex = /^\d{2}[./]\d{2}[./]\d{2}$/; // dd.mm.yy or dd/mm/yy
+        const timeRegex = /^\d{4}$/;               // hhmm
 
+        // 2. Validare Stopuri
         for (let i = 0; i < stops.length; i++) {
-            const stop = stops[i];
-            const index = i + 1;
-            if (!String(stop.address || '').trim()) return `Stop #${index}: Address is required.`;
-            if (!String(stop.city || '').trim()) return `Stop #${index}: City is required.`;
-            if (!String(stop.state || '').trim()) return `Stop #${index}: State is required.`;
-            if (!String(stop.zip || '').trim()) return `Stop #${index}: Zip is required.`;
-            if (!String(stop.dateFrom || '').trim()) return `Stop #${index}: Date From is required.`;
+            const s = stops[i];
+            const label = `Stop ${i + 1} (${s.type})`;
+
+            // Verificare câmpuri goale (Adresă completă)
+            if (!s.address?.trim()) { alert(`Eroare: Adresa pentru ${label} este obligatorie.`); return false; }
+            if (!s.city?.trim()) { alert(`Eroare: Orașul pentru ${label} este obligatoriu.`); return false; }
+            if (!s.state?.trim()) { alert(`Eroare: Statul (State) pentru ${label} este obligatoriu.`); return false; }
+            if (!s.zip?.trim()) { alert(`Eroare: Codul poștal (Zip) pentru ${label} este obligatoriu.`); return false; }
+
+            // Verificare formate Date/Time
+            if (!dateRegex.test(s.dateFrom)) {
+                alert(`Eroare: Format dată invalid la ${label}. Folosiți dd.mm.yy (ex: 31.12.26)`);
+                return false;
+            }
+            if (!timeRegex.test(s.timeFrom)) {
+                alert(`Eroare: Format oră invalid la ${label}. Folosiți hhmm (ex: 0830 sau 1400)`);
+                return false;
+            }
+
+            // Verificare cronologică (From vs To) dacă există date de final
+            if (s.dateTill && s.timeTill) {
+                if (!dateRegex.test(s.dateTill) || !timeRegex.test(s.timeTill)) {
+                    alert(`Eroare: Format 'Date/Time Till' invalid la ${label}.`);
+                    return false;
+                }
+                const fromDate = parseToDate(s.dateFrom, s.timeFrom);
+                const toDate = parseToDate(s.dateTill, s.timeTill);
+                if (fromDate && toDate && fromDate > toDate) {
+                    alert(`Eroare la ${label}: Data 'From' nu poate fi după 'To'!`);
+                    return false;
+                }
+            }
         }
-        return null;
+        return true;
     };
 
     const applyLoadedOrder = (order: any) => {
@@ -357,52 +424,29 @@ export function OrderEntry() {
     };
 
     const handleSave = async () => {
-        // 1. Traducem lista de Opriri (Stops) din Frontend in formatul Backend (Schema Python)
-        const mappedStops = stops.map((stop: any) => ({
-            sequence: stop.sequence,
-            stopType: stop.type || 'PU', // UI foloseste 'type', DB vrea 'stopType'
-            locationName: stop.name || '', 
-            address1: stop.address || '',  // UI foloseste 'address', DB vrea 'address1'
-            city: stop.city || '',
-            state: stop.state || '',
-            zipCode: stop.zip || '',       // UI foloseste 'zip', DB vrea 'zipCode'
-            dateFrom: stop.dateFrom || '',
-            timeFrom: stop.timeFrom || '',
-            dateTill: stop.dateTill || null,
-            timeTill: stop.timeTill || null,
-            contactName: stop.contactName || null,
-            phone: stop.phone || null,
-            email: stop.email || null,
-            isStrict: stop.isStrict || false,
-            // Adaugam metadata pentru tabelele mici (References si Comments)
-            stopMeta: {
-                refs: stop.refs || [],
-                comments: stop.comments || []
-            }
-        }));
+        if (!validateBeforeSave()) {
+            return;
+        }
 
-        // 2. Construim Payload-ul Final (comanda completa)
-        const payload = { 
-            ...headerData, 
-            stops: mappedStops,
-            generalMeta: {
-                generalRefs: generalRefs || [],
-                generalNotes: generalNotes || []
-            }
-        }; 
+        const payload = buildPayload();
 
-        // 3. Trimitem la Backend (Aici face Update sau Create in functie de Mode)
         try {
             if (mode === 'EDIT' && headerData.id) {
                 await api.updateOrder(headerData.id, payload);
                 alert('Order Updated Successfully!');
+
+                if (typeof loadOrderById === 'function') {
+                    await loadOrderById(headerData.id);
+                }
             } else {
                 const newOrder = await api.createOrder(payload);
                 alert(`Order Created Successfully! ID: ${newOrder.id}`);
+                if (typeof loadOrderById === 'function') {
+                    await loadOrderById(newOrder.id);
+                }
             }
-            setMode('VIEW'); 
+            setMode('VIEW');
         } catch (err: any) {
-            // Aici afisam eroarea EXACTA (ce a lipsit / ce s-a gresit)
             alert('Validation Error from Backend:\n\n' + err.message);
             console.error("Save Error:", err.message);
         }
@@ -427,6 +471,14 @@ export function OrderEntry() {
         setCurrentOrderIdx(0);
         await loadOrderById(ids[0]);
     };
+
+    useEffect(() => {
+        if (targetOrderId) {
+            loadOrderById(targetOrderId);
+            // Ștergem ID-ul din memoria App.tsx ca să nu rămână blocat
+            if (onClearTarget) onClearTarget(); 
+        }
+    }, [targetOrderId]);
 
     useEffect(() => {
         const ref = String(headerData.refNumber || '').trim();
@@ -561,9 +613,8 @@ export function OrderEntry() {
 
     const getTabClass = (tabName: string) => {
         const isActive = activeTab === tabName;
-        return `px-4 py-2 text-sm font-bold border-b-2 transition-colors cursor-pointer ${
-            isActive ? 'border-[#0052cc] text-[#0052cc] bg-blue-50/50' : 'border-transparent text-gray-500 hover:text-[#172b4d] hover:bg-gray-50'
-        }`;
+        return `px-4 py-2 text-sm font-bold border-b-2 transition-colors cursor-pointer ${isActive ? 'border-[#0052cc] text-[#0052cc] bg-blue-50/50' : 'border-transparent text-gray-500 hover:text-[#172b4d] hover:bg-gray-50'
+            }`;
     };
 
     return (
@@ -582,12 +633,16 @@ export function OrderEntry() {
 
             <OrderHeader
                 mode={mode}
-                data={headerData}
+                // Trimitem o copie a datelor cu data formatată pentru afișare
+                data={{
+                    ...headerData,
+                    addedAt: formatTMSDate(headerData.addedAt)
+                }}
                 setData={updateHeader}
-                isRefDuplicate={refDuplicate}
                 onToggleHold={() => updateHeader('isHold', !headerData.isHold)}
                 onOpenCustomer={() => setCustOpen(true)}
                 onOpenDispatch={() => setDispOpen(true)}
+                isRefDuplicate={refDuplicate}
             />
 
             <div className="flex items-center border-b border-gray-300 bg-white px-6">
@@ -623,7 +678,7 @@ export function OrderEntry() {
                         setGeneralNotes={setGeneralNotes}
                     />
                 )}
-                {activeTab === 'ops' && <OperationsTab mode={mode} />}
+                {activeTab === 'ops' && <OperationsTab mode={mode} data={headerData} updateData={updateHeader} />}
                 {activeTab === 'rating' && <RatingTab mode={mode} data={headerData} updateData={updateHeader} />}
                 {activeTab === 'history' && <HistoryTab />}
             </div>

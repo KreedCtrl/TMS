@@ -17,7 +17,10 @@ export function DispatcherSelectModal({ isOpen, onClose, onSelect }: DispatcherS
     useEffect(() => {
         if (isOpen) {
             api.getDispatchers()
-                .then(data => setDispatchers(data));
+                .then(data => {
+                    const activeOnly = data.filter((d: any) => d.status !== 'INACTIVE');
+                    setDispatchers(activeOnly);
+                });
         }
     }, [isOpen]);
 
@@ -53,7 +56,9 @@ export function DispatcherSelectModal({ isOpen, onClose, onSelect }: DispatcherS
                             <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${selectedId === user.id ? 'bg-blue-200 text-blue-800' : 'bg-gray-200 text-gray-600'}`}>
                                 {user.name.charAt(0)}
                             </div>
-                            <div className="text-sm font-bold text-[#172b4d]">{user.name}</div>
+                            <div className="text-sm font-bold text-[#172b4d]">
+                                {user.name} {user.office ? `(${user.office})` : ''}
+                            </div>
                             {selectedId === user.id && <Check size={16} className="ml-auto text-blue-600" />}
                         </div>
                     ))}

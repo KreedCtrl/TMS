@@ -62,6 +62,27 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
       setStops(newStops);
    };
 
+   const processDateShortcut = (input: string): string => {
+      const today = new Date();
+      const regex = /^t(?:([+-])(\d+))?$/i;
+      const match = input.toLowerCase().trim().match(regex);
+
+      if (!match) return input; // Dacă nu e shortcut, returnăm ce a scris userul
+
+      const operation = match[1]; // + sau -
+      const days = match[2] ? parseInt(match[2]) : 0;
+      const targetDate = new Date(today);
+
+      if (operation === '+') targetDate.setDate(today.getDate() + days);
+      else if (operation === '-') targetDate.setDate(today.getDate() - days);
+
+      const d = String(targetDate.getDate()).padStart(2, '0');
+      const m = String(targetDate.getMonth() + 1).padStart(2, '0');
+      const y = String(targetDate.getFullYear()).slice(-2);
+
+      return `${d}/${m}/${y}`;
+   };
+
    // --- LOGICA MODAL LOCATIE ---
    const handleLocationSelect = (loc: any) => {
       // Cand alegem o locatie, actualizam mai multe campuri deodata
@@ -349,12 +370,16 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                      <div className="flex gap-4">
                         <div className="flex-1 flex gap-1">
                            <input
-                              disabled={!isEditing}
                               type="text"
                               className={strictInputClass}
-                              placeholder="Date"
+                              placeholder="dd/mm/yy"
                               value={currentStop.dateFrom}
                               onChange={(e) => updateField('dateFrom', e.target.value)}
+                              // Aici aplicăm scurtătura când userul termină de scris
+                              onBlur={(e) => {
+                                 const processed = processDateShortcut(e.target.value);
+                                 updateField('dateFrom', processed);
+                              }}
                            />
                            <input
                               disabled={!isEditing}

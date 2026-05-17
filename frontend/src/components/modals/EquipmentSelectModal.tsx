@@ -17,8 +17,11 @@ export function EquipmentSelectModal({ isOpen, onClose, onSelect }: EquipmentSel
     useEffect(() => {
         if (isOpen) {
             api.getEquipment()
-                .then(data => setList(data))
-                .catch(err => console.error("Eroare la incarcare echipament:", err));
+                .then(data => {
+                    const activeOnly = data.filter((e: any) => e.status !== 'INACTIVE');
+                    setList(activeOnly);
+                })
+                .catch(err => console.error("Error", err));
         }
     }, [isOpen]);
 

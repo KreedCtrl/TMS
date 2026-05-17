@@ -1,4 +1,4 @@
-import { Truck, Calendar, Settings, FileText, Map, PieChart } from 'lucide-react';
+import { Truck, Calendar, Settings, FileText, PieChart } from 'lucide-react';
 
 // 1. Definim ce date primeste Sidebar-ul
 interface SidebarProps {
@@ -37,25 +37,19 @@ export function Sidebar({ activePage, onNavigate }: SidebarProps) {
           <FileText size={22} strokeWidth={2.5} />
         </button>
 
-        {/* Buton FLEET (Exemplu pentru viitor) */}
         <button
-          onClick={() => onNavigate('FLEET')}
-          className={getButtonClass('FLEET')}
-          title="Fleet Map"
-        >
-          <Map size={22} strokeWidth={2.5} />
-        </button>
-
-        {/* Buton PLANNING (Exemplu) */}
-        <button
-          onClick={() => onNavigate('PLANNING')}
-          className={getButtonClass('PLANNING')}
-          title="Planning Board"
+          onClick={() => onNavigate('DispatchBoard')}
+          className={getButtonClass('DispatchBoard')}
+          title="DispatchBoard Board"
         >
           <Calendar size={22} strokeWidth={2.5} />
         </button>
 
-        <button className={getButtonClass('DASHBOARD')} onClick={() => onNavigate('DASHBOARD')}>
+        <button
+          onClick={() => onNavigate('RESOURCES')}
+          className={getButtonClass('RESOURCES')}
+          title="Resurces Board"
+        >
           <PieChart size={22} strokeWidth={2.5} />
         </button>
 

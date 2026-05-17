@@ -13,29 +13,59 @@ from database import SessionLocal, engine
 models.Base.metadata.create_all(bind=engine)
 
 
+def _table_columns(insp, table: str) -> set:
+    if table not in insp.get_table_names():
+        return set()
+    return {c["name"] for c in insp.get_columns(table)}
+
+
+def _add_column(conn, insp, table: str, column: str, ddl: str) -> None:
+    if column not in _table_columns(insp, table):
+        conn.execute(text(ddl))
+
+
 def _migrate_sqlite() -> None:
     """Add columns introduced after first DB create (SQLite has no ALTER migration framework)."""
     if engine.dialect.name != "sqlite":
         return
     with engine.begin() as conn:
-        insp = inspect(engine)
-        if "orders" in insp.get_table_names():
-            cols = {c["name"] for c in insp.get_columns("orders")}
-            if "invoice_status" not in cols:
-                conn.execute(text("ALTER TABLE orders ADD COLUMN invoice_status VARCHAR DEFAULT 'UNBILLABLE'"))
-            if "added_by" not in cols:
-                conn.execute(text("ALTER TABLE orders ADD COLUMN added_by VARCHAR"))
-            if "added_at" not in cols:
-                conn.execute(text("ALTER TABLE orders ADD COLUMN added_at DATETIME"))
-            if "rate_units" not in cols:
-                conn.execute(text("ALTER TABLE orders ADD COLUMN rate_units FLOAT DEFAULT 1.0"))
-            if "general_meta" not in cols:
-                conn.execute(text("ALTER TABLE orders ADD COLUMN general_meta TEXT"))
-        insp = inspect(engine)
-        if "stops" in insp.get_table_names():
-            cols = {c["name"] for c in insp.get_columns("stops")}
-            if "extra_json" not in cols:
-                conn.execute(text("ALTER TABLE stops ADD COLUMN extra_json TEXT"))
+        insp = inspect(conn)
+
+        for column, ddl in [
+            ("invoice_status", "ALTER TABLE orders ADD COLUMN invoice_status VARCHAR DEFAULT 'UNBILLABLE'"),
+            ("added_by", "ALTER TABLE orders ADD COLUMN added_by VARCHAR"),
+            ("added_at", "ALTER TABLE orders ADD COLUMN added_at DATETIME"),
+            ("rate_units", "ALTER TABLE orders ADD COLUMN rate_units FLOAT DEFAULT 1.0"),
+            ("general_meta", "ALTER TABLE orders ADD COLUMN general_meta TEXT"),
+            ("truck", "ALTER TABLE orders ADD COLUMN truck VARCHAR"),
+            ("trailer", "ALTER TABLE orders ADD COLUMN trailer VARCHAR"),
+            ("driver1", "ALTER TABLE orders ADD COLUMN driver1 VARCHAR"),
+            ("driver2", "ALTER TABLE orders ADD COLUMN driver2 VARCHAR"),
+            ("is_high_value", "ALTER TABLE orders ADD COLUMN is_high_value BOOLEAN DEFAULT 0"),
+        ]:
+            _add_column(conn, insp, "orders", column, ddl)
+
+        _add_column(conn, insp, "stops", "extra_json", "ALTER TABLE stops ADD COLUMN extra_json TEXT")
+
+        for column, ddl in [
+            ("dot_number", "ALTER TABLE customers ADD COLUMN dot_number VARCHAR"),
+            ("rating", "ALTER TABLE customers ADD COLUMN rating VARCHAR DEFAULT 'N'"),
+            ("city", "ALTER TABLE customers ADD COLUMN city VARCHAR"),
+            ("state", "ALTER TABLE customers ADD COLUMN state VARCHAR"),
+            ("zip_code", "ALTER TABLE customers ADD COLUMN zip_code VARCHAR"),
+            ("status", "ALTER TABLE customers ADD COLUMN status VARCHAR DEFAULT 'ACTIVE'"),
+        ]:
+            _add_column(conn, insp, "customers", column, ddl)
+
+        for column, ddl in [
+            ("office", "ALTER TABLE dispatchers ADD COLUMN office VARCHAR"),
+            ("manager", "ALTER TABLE dispatchers ADD COLUMN manager VARCHAR"),
+            ("status", "ALTER TABLE dispatchers ADD COLUMN status VARCHAR DEFAULT 'ACTIVE'"),
+        ]:
+            _add_column(conn, insp, "dispatchers", column, ddl)
+
+        _add_column(conn, insp, "trucks", "plate_number", "ALTER TABLE trucks ADD COLUMN plate_number VARCHAR")
+        _add_column(conn, insp, "trailers", "plate_number", "ALTER TABLE trailers ADD COLUMN plate_number VARCHAR")
 
 
 _migrate_sqlite()
@@ -46,7 +76,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(","),
     allow_credentials=True,
-    allow_methods=["*"], #not secured, but for development it's fine
+    allow_methods=["*"],
     allow_headers=["*"],
 )
 
@@ -65,32 +95,192 @@ def healthcheck():
 def get_customers(db: Session = Depends(get_db)):
     return db.query(models.DbCustomer).all()
 
+@app.post("/customers/", response_model=schemas.Customer)
+def create_customer(item: schemas.CustomerCreate, db: Session = Depends(get_db)):
+    db_item = models.DbCustomer(**item.model_dump(by_alias=True))
+    db.add(db_item)
+    db.commit()
+    db.refresh(db_item)
+    return db_item
+
+@app.put("/customers/{item_id}", response_model=schemas.Customer)
+def update_customer(item_id: int, item: schemas.CustomerCreate, db: Session = Depends(get_db)):
+    db_item = db.query(models.DbCustomer).filter(models.DbCustomer.id == item_id).first()
+    for k, v in item.model_dump(by_alias=True).items():
+        setattr(db_item, k, v)
+    db.commit()
+    return db_item
+
 @app.get("/dispatchers/", response_model=List[schemas.Dispatcher])
 def get_dispatchers(db: Session = Depends(get_db)):
     return db.query(models.DbDispatcher).all()
 
-@app.get("/locations/", response_model=List[schemas.Location])
-def get_locations(search: str = "", db: Session = Depends(get_db)):
-    query = db.query(models.DbLocation)
-    if search:
-        search_fmt = f"%{search}%"
-        query = query.filter(
-            (models.DbLocation.name.ilike(search_fmt)) | 
-            (models.DbLocation.city.ilike(search_fmt))
-        )
-    return query.all()
+@app.post("/dispatchers/", response_model=schemas.Dispatcher)
+def create_dispatcher(item: schemas.DispatcherCreate, db: Session = Depends(get_db)):
+    db_item = models.DbDispatcher(**item.model_dump(by_alias=True))
+    db.add(db_item)
+    db.commit()
+    db.refresh(db_item)
+    return db_item
 
-@app.get("/assets/", response_model=List[schemas.Asset])
-def get_assets(db: Session = Depends(get_db)):
-    return db.query(models.DbAsset).all()
+@app.put("/dispatchers/{item_id}", response_model=schemas.Dispatcher)
+def update_dispatcher(item_id: int, item: schemas.DispatcherCreate, db: Session = Depends(get_db)):
+    db_item = db.query(models.DbDispatcher).filter(models.DbDispatcher.id == item_id).first()
+    for k, v in item.model_dump(by_alias=True).items():
+        setattr(db_item, k, v)
+    db.commit()
+    return db_item
+
+@app.get("/locations/", response_model=List[schemas.Location])
+def get_locations(db: Session = Depends(get_db)):
+    return db.query(models.DbLocation).all()
+
+@app.post("/locations/", response_model=schemas.Location)
+def create_location(item: schemas.LocationCreate, db: Session = Depends(get_db)):
+    db_item = models.DbLocation(**item.model_dump(by_alias=True))
+    db.add(db_item)
+    db.commit()
+    db.refresh(db_item)
+    return db_item
+
+@app.put("/locations/{item_id}", response_model=schemas.Location)
+def update_location(item_id: int, item: schemas.LocationCreate, db: Session = Depends(get_db)):
+    db_item = db.query(models.DbLocation).filter(models.DbLocation.id == item_id).first()
+    for k, v in item.model_dump(by_alias=True).items():
+        setattr(db_item, k, v)
+    db.commit()
+    return db_item
 
 @app.get("/freight_types/", response_model=List[schemas.FreightType])
 def get_freight_types(db: Session = Depends(get_db)):
     return db.query(models.DbFreightType).all()
 
-@app.get("/equipment/", response_model=List[schemas.EquipmentType])
-def get_equipment(db: Session = Depends(get_db)):
+@app.post("/freight_types/", response_model=schemas.FreightType)
+def create_freight_type(item: schemas.FreightTypeCreate, db: Session = Depends(get_db)):
+    db_item = models.DbFreightType(**item.model_dump(by_alias=True))
+    db.add(db_item)
+    db.commit()
+    db.refresh(db_item)
+    return db_item
+
+@app.put("/freight_types/{item_id}", response_model=schemas.FreightType)
+def update_freight_type(item_id: int, item: schemas.FreightTypeCreate, db: Session = Depends(get_db)):
+    db_item = db.query(models.DbFreightType).filter(models.DbFreightType.id == item_id).first()
+    for k, v in item.model_dump(by_alias=True).items():
+        setattr(db_item, k, v)
+    db.commit()
+    return db_item
+
+@app.get("/equipment_types/", response_model=List[schemas.EquipmentType])
+def get_equipment_types(db: Session = Depends(get_db)):
     return db.query(models.DbEquipmentType).all()
+
+@app.post("/equipment_types/", response_model=schemas.EquipmentType)
+def create_equipment_type(item: schemas.EquipmentTypeCreate, db: Session = Depends(get_db)):
+    db_item = models.DbEquipmentType(**item.model_dump(by_alias=True))
+    db.add(db_item)
+    db.commit()
+    db.refresh(db_item)
+    return db_item
+
+@app.put("/equipment_types/{item_id}", response_model=schemas.EquipmentType)
+def update_equipment_type(item_id: int, item: schemas.EquipmentTypeCreate, db: Session = Depends(get_db)):
+    db_item = db.query(models.DbEquipmentType).filter(models.DbEquipmentType.id == item_id).first()
+    for k, v in item.model_dump(by_alias=True).items():
+        setattr(db_item, k, v)
+    db.commit()
+    return db_item
+
+@app.get("/drivers/", response_model=List[schemas.Driver])
+def get_drivers(db: Session = Depends(get_db)):
+    return db.query(models.DbDriver).all()
+
+@app.post("/drivers/", response_model=schemas.Driver)
+def create_driver(item: schemas.DriverCreate, db: Session = Depends(get_db)):
+    db_item = models.DbDriver(**item.model_dump(by_alias=True))
+    db.add(db_item)
+    db.commit()
+    db.refresh(db_item)
+    return db_item
+
+@app.put("/drivers/{item_id}", response_model=schemas.Driver)
+def update_driver(item_id: int, item: schemas.DriverCreate, db: Session = Depends(get_db)):
+    db_item = db.query(models.DbDriver).filter(models.DbDriver.id == item_id).first()
+    for k, v in item.model_dump(by_alias=True).items():
+        setattr(db_item, k, v)
+    db.commit()
+    return db_item
+
+@app.get("/trucks/", response_model=List[schemas.Truck])
+def get_trucks(db: Session = Depends(get_db)):
+    return db.query(models.DbTruck).all()
+
+@app.post("/trucks/", response_model=schemas.Truck)
+def create_truck(item: schemas.TruckCreate, db: Session = Depends(get_db)):
+    db_item = models.DbTruck(**item.model_dump(by_alias=True))
+    db.add(db_item)
+    db.commit()
+    db.refresh(db_item)
+    return db_item
+
+@app.put("/trucks/{item_id}", response_model=schemas.Truck)
+def update_truck(item_id: int, item: schemas.TruckCreate, db: Session = Depends(get_db)):
+    db_item = db.query(models.DbTruck).filter(models.DbTruck.id == item_id).first()
+    for k, v in item.model_dump(by_alias=True).items():
+        setattr(db_item, k, v)
+    db.commit()
+    return db_item
+
+@app.get("/trailers/", response_model=List[schemas.Trailer])
+def get_trailers(db: Session = Depends(get_db)):
+    return db.query(models.DbTrailer).all()
+
+@app.post("/trailers/", response_model=schemas.Trailer)
+def create_trailer(item: schemas.TrailerCreate, db: Session = Depends(get_db)):
+    db_item = models.DbTrailer(**item.model_dump(by_alias=True))
+    db.add(db_item)
+    db.commit()
+    db.refresh(db_item)
+    return db_item
+
+@app.put("/trailers/{item_id}", response_model=schemas.Trailer)
+def update_trailer(item_id: int, item: schemas.TrailerCreate, db: Session = Depends(get_db)):
+    db_item = db.query(models.DbTrailer).filter(models.DbTrailer.id == item_id).first()
+    for k, v in item.model_dump(by_alias=True).items():
+        setattr(db_item, k, v)
+    db.commit()
+    return db_item
+
+@app.get("/power_units/", response_model=List[schemas.PowerUnit])
+def get_power_units(db: Session = Depends(get_db)):
+    return db.query(models.DbPowerUnit).all()
+
+@app.post("/power_units/", response_model=schemas.PowerUnit)
+def create_power_unit(item: schemas.PowerUnitCreate, db: Session = Depends(get_db)):
+    db_item = models.DbPowerUnit(**item.model_dump(by_alias=True))
+    db.add(db_item)
+    db.commit()
+    db.refresh(db_item)
+    return db_item
+
+@app.put("/power_units/{item_id}", response_model=schemas.PowerUnit)
+def update_power_unit(item_id: int, item: schemas.PowerUnitCreate, db: Session = Depends(get_db)):
+    db_item = db.query(models.DbPowerUnit).filter(models.DbPowerUnit.id == item_id).first()
+    for k, v in item.model_dump(by_alias=True).items():
+        setattr(db_item, k, v)
+    db.commit()
+    return db_item
+
+@app.delete("/power_units/{item_id}")
+def delete_power_unit(item_id: int, db: Session = Depends(get_db)):
+    db_item = db.query(models.DbPowerUnit).filter(models.DbPowerUnit.id == item_id).first()
+    if not db_item:
+        raise HTTPException(status_code=404, detail="Power Unit not found")
+    
+    
+    db.delete(db_item)
+    db.commit()
+    return {"status": "success", "message": "Power Unit deleted successfully"}
 
 def _search_pattern(value: str) -> str:
     if not value:
@@ -139,6 +329,10 @@ def _apply_order_payload(db_order: models.Order, order: schemas.OrderCreate):
     db_order.ref_number = order.refNumber
     db_order.customer = order.customer
     db_order.dispatcher = order.dispatcher
+    db_order.truck = order.truck
+    db_order.trailer = order.trailer
+    db_order.driver1 = order.driver1
+    db_order.driver2 = order.driver2
     db_order.status = order.status
     db_order.invoice_status = order.invoiceStatus
     db_order.freight_type = order.freightType
@@ -224,6 +418,10 @@ def create_order(order: schemas.OrderCreate, db: Session = Depends(get_db)):
         ref_number=order.refNumber,
         customer=order.customer,
         dispatcher=order.dispatcher,
+        truck=order.truck,
+        trailer=order.trailer,
+        driver1=order.driver1,
+        driver2=order.driver2,
         status=order.status,
         invoice_status=order.invoiceStatus,
         added_by=order.addedBy or "Admin",
@@ -267,3 +465,42 @@ def update_order(order_id: int, order: schemas.OrderCreate, db: Session = Depend
     db.commit()
     db.refresh(db_order)
     return db_order
+
+@app.put("/orders/{order_id}/assign/{pu_id}")
+def assign_order_to_power_unit(order_id: int, pu_id: int, db: Session = Depends(get_db)):
+    db_order = db.query(models.Order).filter(models.Order.id == order_id).first()
+    db_pu = db.query(models.DbPowerUnit).filter(models.DbPowerUnit.id == pu_id).first()
+    
+    if not db_order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if not db_pu:
+        raise HTTPException(status_code=404, detail="Power Unit not found")
+        
+    truck = db.query(models.DbTruck).filter(models.DbTruck.id == db_pu.truck_id).first()
+    trailer = db.query(models.DbTrailer).filter(models.DbTrailer.id == db_pu.trailer_id).first() if db_pu.trailer_id else None
+    driver1 = db.query(models.DbDriver).filter(models.DbDriver.id == db_pu.driver_id).first()
+    driver2 = db.query(models.DbDriver).filter(models.DbDriver.id == db_pu.driver2_id).first() if db_pu.driver2_id else None
+
+    db_order.status = "PREASSIGNED"
+    db_order.truck = truck.unit_number if truck else ""
+    db_order.trailer = trailer.unit_number if trailer else ""
+    db_order.driver1 = driver1.name if driver1 else ""
+    db_order.driver2 = driver2.name if driver2 else ""
+    
+    db.commit()
+    return {"status": "success", "message": "Order preassigned successfully"}
+
+@app.put("/orders/{order_id}/unassign")
+def unassign_order_from_fleet(order_id: int, db: Session = Depends(get_db)):
+    db_order = db.query(models.Order).filter(models.Order.id == order_id).first()
+    if not db_order:
+        raise HTTPException(status_code=404, detail="Order not found")
+        
+    db_order.status = "AVAILABLE"
+    db_order.truck = ""
+    db_order.trailer = ""
+    db_order.driver1 = ""
+    db_order.driver2 = ""
+    
+    db.commit()
+    return {"status": "success", "message": "Order unassigned successfully"}
