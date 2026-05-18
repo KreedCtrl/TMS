@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { StopsTab } from '../components/StopsTab';
 import { GeneralTab, type GeneralNoteRow, type GeneralRefRow } from '../components/GeneralTab';
 import { OperationsTab } from '../components/OperationsTab';
-import { RatingTab } from '../components/RatingTab';
+import { RatingTab, type RatingChargesData, defaultRatingCharges } from '../components/RatingTab';
 import { HistoryTab } from '../components/HistoryTab';
 import { OrderToolbar } from '../components/OrderToolbar';
 import { OrderHeader } from '../components/OrderHeader';
@@ -130,7 +130,6 @@ function formatAddedAtForInput(raw: unknown): string {
 const formatTMSDate = (dateStr: string | null | undefined) => {
     if (!dateStr || dateStr === "") return "";
 
-    // Dacă este deja formatată manual (ex: la stopuri), o returnăm așa cum este
     if (dateStr.includes('/') && !dateStr.includes('T')) return dateStr;
 
     const date = new Date(dateStr);
@@ -142,7 +141,6 @@ const formatTMSDate = (dateStr: string | null | undefined) => {
     const hh = String(date.getHours()).padStart(2, '0');
     const min = String(date.getMinutes()).padStart(2, '0');
 
-    // Rezultat: 05/12/26 1500
     return `${dd}/${mm}/${yy} ${hh}${min}`;
 };
 
@@ -159,6 +157,7 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
     const [stops, setStops] = useState<any[]>(initialStops);
     const [generalRefs, setGeneralRefs] = useState<GeneralRefRow[]>([{ id: 1, type: '', value: '', units: '' }]);
     const [generalNotes, setGeneralNotes] = useState<GeneralNoteRow[]>([{ id: 1, type: 'Internal', text: '' }]);
+    const [ratingCharges, setRatingCharges] = useState<RatingChargesData>(defaultRatingCharges());
 
     const [currentOrderId, setCurrentOrderId] = useState<number | null>(null);
     const [orderIds, setOrderIds] = useState<number[]>([]);
@@ -174,7 +173,6 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
     const [listModalOpen, setListModalOpen] = useState(false);
     const [refDuplicate, setRefDuplicate] = useState(false);
     const refCheckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    //const refCheckTimer = useRef<NodeJS.Timeout | null>(null);
 
     const [isFreightOpen, setFreightOpen] = useState(false);
     const [isEquipOpen, setEquipOpen] = useState(false);
@@ -202,9 +200,6 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
         const rateMethod = headerData.rateMethod || 'Flat Rate';
         const rateUnits = rateMethod === 'Flat Rate' ? 1 : Number(headerData.rateUnits ?? 0) || 0;
 
-        // IMPORTANT: Pentru baza de date, addedAt trebuie să fie ISO.
-        // Dacă headerData.addedAt conține deja formatul scurt (din UI), 
-        // lăsăm backend-ul să decidă sau trimitem data curentă la Create.
         let finalAddedAt = headerData.addedAt;
         if (mode === 'CREATE' && (!finalAddedAt || finalAddedAt === "")) {
             finalAddedAt = new Date().toISOString();
@@ -213,7 +208,7 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
         return {
             ...headerData,
             addedBy: headerData.addedBy || 'Admin',
-            addedAt: finalAddedAt, // Trimitem ISO la server
+            addedAt: finalAddedAt,
             orderNumber: headerData.orderNumber || 'NEW',
             rateUnits,
             stops: stops.map((s, index) => ({
@@ -225,7 +220,6 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
                 city: s.city || '',
                 state: s.state || '',
                 zipCode: s.zip || '',
-                // Aici trimitem exact ce a scris utilizatorul (ex: 05/12/26)
                 dateFrom: s.dateFrom || '',
                 timeFrom: s.timeFrom || '',
                 dateTill: s.dateTill || '',
@@ -248,10 +242,8 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
         };
     };
 
-    // Transformă formatul dd.mm.yy și hhmm într-un obiect Date pentru comparare
     const parseToDate = (dateStr: string, timeStr: string): Date | null => {
         try {
-            // Presupunem format dd.mm.yy
             const parts = dateStr.split('.');
             if (parts.length !== 3) return null;
 
@@ -269,27 +261,22 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
     };
 
     const validateBeforeSave = () => {
-        // 1. Validare Header
         if (!headerData.refNumber?.trim()) { alert("Eroare: 'Customer Order (Ref)' este obligatoriu."); return false; }
         if (!headerData.customer?.trim()) { alert("Eroare: Selectați un Customer."); return false; }
         if (!headerData.dispatcher?.trim()) { alert("Eroare: Selectați un Dispatcher."); return false; }
 
-        // Regex pentru formate
-        const dateRegex = /^\d{2}[./]\d{2}[./]\d{2}$/; // dd.mm.yy or dd/mm/yy
-        const timeRegex = /^\d{4}$/;               // hhmm
+        const dateRegex = /^\d{2}[./]\d{2}[./]\d{2}$/;
+        const timeRegex = /^\d{4}$/;
 
-        // 2. Validare Stopuri
         for (let i = 0; i < stops.length; i++) {
             const s = stops[i];
             const label = `Stop ${i + 1} (${s.type})`;
 
-            // Verificare câmpuri goale (Adresă completă)
             if (!s.address?.trim()) { alert(`Eroare: Adresa pentru ${label} este obligatorie.`); return false; }
             if (!s.city?.trim()) { alert(`Eroare: Orașul pentru ${label} este obligatoriu.`); return false; }
             if (!s.state?.trim()) { alert(`Eroare: Statul (State) pentru ${label} este obligatoriu.`); return false; }
             if (!s.zip?.trim()) { alert(`Eroare: Codul poștal (Zip) pentru ${label} este obligatoriu.`); return false; }
 
-            // Verificare formate Date/Time
             if (!dateRegex.test(s.dateFrom)) {
                 alert(`Eroare: Format dată invalid la ${label}. Folosiți dd.mm.yy (ex: 31.12.26)`);
                 return false;
@@ -299,7 +286,6 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
                 return false;
             }
 
-            // Verificare cronologică (From vs To) dacă există date de final
             if (s.dateTill && s.timeTill) {
                 if (!dateRegex.test(s.dateTill) || !timeRegex.test(s.timeTill)) {
                     alert(`Eroare: Format 'Date/Time Till' invalid la ${label}.`);
@@ -326,7 +312,6 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
                 if (parsed?.generalRefs?.length) gmRefs = parsed.generalRefs;
                 if (parsed?.generalNotes?.length) gmNotes = parsed.generalNotes;
             } catch {
-                /* ignore */
             }
         }
 
@@ -337,6 +322,10 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
             refNumber: order.refNumber ?? order.ref_number ?? '',
             customer: order.customer ?? '',
             dispatcher: order.dispatcher ?? '',
+            truck: order.truck ?? '',
+            trailer: order.trailer ?? '',
+            driver1: order.driver1 ?? '',
+            driver2: order.driver2 ?? '',
             status: order.status ?? 'AVAILABLE',
             invoiceStatus: order.invoiceStatus ?? order.invoice_status ?? 'UNBILLABLE',
             freightType: order.freightType ?? order.freight_type ?? '',
@@ -374,7 +363,6 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
                     comments = meta.comments ?? comments;
                     splitPairId = meta.splitPairId;
                 } catch {
-                    /* ignore */
                 }
             }
             return {
@@ -475,7 +463,6 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
     useEffect(() => {
         if (targetOrderId) {
             loadOrderById(targetOrderId);
-            // Ștergem ID-ul din memoria App.tsx ca să nu rămână blocat
             if (onClearTarget) onClearTarget(); 
         }
     }, [targetOrderId]);
@@ -619,9 +606,6 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
 
     return (
         <div className="flex flex-col h-full bg-white relative">
-            <div className="bg-gradient-to-r from-[#0052cc] to-[#0747a6] text-white text-[11px] font-bold px-4 py-1 flex justify-between items-center shrink-0">
-                <span>Order Entry 2.0 Beta</span>
-            </div>
 
             <OrderToolbar
                 mode={mode}
@@ -633,7 +617,6 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
 
             <OrderHeader
                 mode={mode}
-                // Trimitem o copie a datelor cu data formatată pentru afișare
                 data={{
                     ...headerData,
                     addedAt: formatTMSDate(headerData.addedAt)
@@ -678,8 +661,27 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
                         setGeneralNotes={setGeneralNotes}
                     />
                 )}
-                {activeTab === 'ops' && <OperationsTab mode={mode} data={headerData} updateData={updateHeader} />}
-                {activeTab === 'rating' && <RatingTab mode={mode} data={headerData} updateData={updateHeader} />}
+                {activeTab === 'ops' && (
+                    <OperationsTab
+                        mode={mode}
+                        orderId={headerData.id ?? null}
+                        data={headerData}
+                        stops={stops}
+                        updateData={updateHeader}
+                        onFleetRefresh={
+                            headerData.id ? () => loadOrderById(headerData.id!) : undefined
+                        }
+                    />
+                )}
+                {activeTab === 'rating' && (
+                    <RatingTab
+                        mode={mode}
+                        data={headerData}
+                        updateData={updateHeader}
+                        ratingCharges={ratingCharges}
+                        setRatingCharges={setRatingCharges}
+                    />
+                )}
                 {activeTab === 'history' && <HistoryTab />}
             </div>
 

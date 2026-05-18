@@ -14,14 +14,12 @@ if (-not (Test-Path $backendPath)) {
 
 Write-Host "Starting Backend (FastAPI) and Frontend (Vite)..." -ForegroundColor Cyan
 
-# Backend terminal
 Start-Process powershell -ArgumentList @(
     "-NoExit",
     "-Command",
     "Set-Location '$backendPath'; python -m uvicorn main:app --reload"
 )
 
-# Frontend terminal
 Start-Process powershell -ArgumentList @(
     "-NoExit",
     "-Command",

@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { Truck, User, RefreshCw, Unlink, Container, Link } from 'lucide-react';
-import { AssetSelectModal } from './modals/AssetSelectModal'; 
+import { RefreshCw, Unlink, Link } from 'lucide-react';
+import { AssetSelectModal } from './modals/AssetSelectModal';
 
-export function OperationsTab({ mode, data, updateData }: { mode: string; data: any; updateData: (field: string, val: any) => void }) {
+export function OperationsTab({ mode, data, stops, updateData }: { mode: string; orderId?: number | null; data: any; stops: any[]; updateData: (field: string, val: any) => void; onFleetRefresh?: () => Promise<any> }) {
     const isEditing = mode !== 'VIEW';
     const [isAssetModalOpen, setAssetModalOpen] = useState(false);
 
-    // Citim starea REALĂ direct din obiectul ordinului transmis din OrderEntry
     const isAssigned = !!data?.truck || !!data?.driver1;
 
     const handleAssetsSelected = (assets: { truck: string, trailer: string, driver1: string, driver2: string }) => {
@@ -14,7 +13,7 @@ export function OperationsTab({ mode, data, updateData }: { mode: string; data: 
         updateData('trailer', assets.trailer);
         updateData('driver1', assets.driver1);
         updateData('driver2', assets.driver2);
-        updateData('status', 'PREASSIGNED'); 
+        updateData('status', 'PREASSIGNED');
     };
 
     const handleUnassign = () => {
@@ -22,19 +21,17 @@ export function OperationsTab({ mode, data, updateData }: { mode: string; data: 
         updateData('trailer', '');
         updateData('driver1', '');
         updateData('driver2', '');
-        updateData('status', 'AVAILABLE'); 
+        updateData('status', 'AVAILABLE');
     };
 
-    const stops = data?.stops || [];
-    
-    // 1. GENERARE TEMPLATE DEADHEAD (EMPTY MOVEMENT)
+
     const emptyMovementTemplate = stops.length > 0 ? {
         id: 'empty-movement-template',
         type: 'EMPTY',
         movId: 'MOV-DEADHEAD',
         status: 'Pending',
         originType: 'Empty',
-        originCity: 'Camion Last Location (Template)',
+        originCity: 'Last Location',
         destType: 'PU',
         destCity: `${stops[0].city || ''}, ${stops[0].state || ''}`.replace(/^, | , $/g, '') || 'First Stop',
         distance: 0,
@@ -43,27 +40,35 @@ export function OperationsTab({ mode, data, updateData }: { mode: string; data: 
         driver1: data?.driver1 || '—',
         driver2: data?.driver2 || '',
         schedStart: `${stops[0].dateFrom || stops[0].date_from || ''} ${stops[0].timeFrom || stops[0].time_from || ''}`.trim() || '—',
-        schedEnd: '',
+        schedEnd: '—',
+        actIn: '—',
+        actOut: '—',
         isStrict: false,
     } : null;
 
-    // 2. GENERARE RANDURI SEPARATE PENTRU FIECARE STOP REAL DIN BAZA DE DATE
     const loadedMovements = [];
     for (let i = 1; i < stops.length; i++) {
         const prevStop = stops[i - 1];
         const currentStop = stops[i];
-        
+
         const originCityStr = `${prevStop.city || ''}, ${prevStop.state || ''}`.replace(/^, | , $/g, '') || '—';
         const destCityStr = `${currentStop.city || ''}, ${currentStop.state || ''}`.replace(/^, | , $/g, '') || '—';
-        
+
         const schedStartStr = `${currentStop.dateFrom || currentStop.date_from || ''} ${currentStop.timeFrom || currentStop.time_from || ''}`.trim() || '—';
-        const schedEndStr = `${currentStop.dateTill || currentStop.date_till || ''} ${currentStop.timeTill || currentStop.time_till || ''}`.trim() || '';
+        const schedEndStr = `${currentStop.dateTill || currentStop.date_till || ''} ${currentStop.timeTill || currentStop.time_till || ''}`.trim() || '—';
+
+        const actualInStr = currentStop.actualIn || currentStop.actual_in || '';
+        const actualOutStr = currentStop.actualOut || currentStop.actual_out || '';
+
+        let rowStatus = 'Pending';
+        if (actualInStr && actualOutStr) rowStatus = 'Completed';
+        else if (actualInStr) rowStatus = 'Arrived';
 
         loadedMovements.push({
             id: `loaded-mov-${currentStop.id || i}`,
             type: (currentStop.stopType || currentStop.stop_type || 'DEL').toUpperCase(),
             movId: `MOV-LOAD-${1000 + i}`,
-            status: 'Pending',
+            status: rowStatus,
             originType: 'From',
             originCity: originCityStr,
             destType: (currentStop.stopType || currentStop.stop_type || 'DEL').toUpperCase(),
@@ -75,17 +80,19 @@ export function OperationsTab({ mode, data, updateData }: { mode: string; data: 
             driver2: data?.driver2 || '',
             schedStart: schedStartStr,
             schedEnd: schedEndStr,
+            actIn: actualInStr || '—',
+            actOut: actualOutStr || '—',
             isStrict: currentStop.isStrict || false,
         });
     }
 
     const allMovements = emptyMovementTemplate ? [emptyMovementTemplate, ...loadedMovements] : [];
+    
     const fieldStandard = "px-2 py-1 text-xs border border-gray-200 rounded bg-gray-50 text-gray-700 min-h-[26px] flex items-center";
+    const readOnlyBox = "bg-gray-50 border border-gray-200 rounded px-3 py-1.5 text-sm font-bold text-gray-700 min-h-[34px] w-full flex items-center shadow-inner";
 
     return (
         <div className="p-4 space-y-6">
-            
-            {/* --- PANOUL BANNER PRINCIPAL (ASSIGNED POWER UNIT) --- */}
             <div className="bg-white border border-gray-200 rounded shadow-sm">
                 <div className="flex justify-between items-center p-3 border-b border-gray-100 bg-gray-50">
                     <h3 className="text-xs font-bold text-gray-700 uppercase">Assigned Power Unit</h3>
@@ -108,41 +115,26 @@ export function OperationsTab({ mode, data, updateData }: { mode: string; data: 
                         </div>
                     )}
                 </div>
-                <div className="p-4 flex gap-8">
-                    {isAssigned ? (
-                        <>
-                            <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600"><Truck size={20} /></div>
-                                <div>
-                                    <div className="text-[10px] font-bold text-gray-500 uppercase">Truck</div>
-                                    <div className="text-sm font-bold text-[#172b4d]">{data?.truck || '—'}</div>
-                                </div>
-                            </div>
-                            <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"><Container size={20} /></div>
-                                <div>
-                                    <div className="text-[10px] font-bold text-gray-500 uppercase">Trailer</div>
-                                    <div className="text-sm font-bold text-[#172b4d]">{data?.trailer || '—'}</div>
-                                </div>
-                            </div>
-                            <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-full bg-green-100 flex items-center justify-center text-green-600"><User size={20} /></div>
-                                <div>
-                                    <div className="text-[10px] font-bold text-gray-500 uppercase">Drivers</div>
-                                    <div className="text-sm font-bold text-[#172b4d]">{data?.driver1 || '—'}</div>
-                                    {data?.driver2 && <div className="text-xs text-gray-500">{data.driver2}</div>}
-                                </div>
-                            </div>
-                        </>
-                    ) : (
-                        <div className="text-sm text-gray-400 font-medium italic flex items-center justify-center w-full py-2">
-                            No Power Unit assigned to this order yet.
-                        </div>
-                    )}
+                <div className="p-4 grid grid-cols-4 gap-6">
+                    <div>
+                        <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">Truck</label>
+                        <div className={readOnlyBox}>{data?.truck || '—'}</div>
+                    </div>
+                    <div>
+                        <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">Trailer</label>
+                        <div className={readOnlyBox}>{data?.trailer || '—'}</div>
+                    </div>
+                    <div>
+                        <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">Driver 1</label>
+                        <div className={readOnlyBox}>{data?.driver1 || '—'}</div>
+                    </div>
+                    <div>
+                        <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">Driver 2</label>
+                        <div className={readOnlyBox}>{data?.driver2 || '—'}</div>
+                    </div>
                 </div>
             </div>
 
-            {/* --- TABELUL DE MIȘCĂRI STRUCTURATE --- */}
             <div className="bg-white border border-gray-200 rounded shadow-sm">
                 <div className="flex justify-between items-center p-3 border-b border-gray-100 bg-gray-50">
                     <h3 className="text-xs font-bold text-gray-700 uppercase">Movements (Dispatch)</h3>
@@ -171,6 +163,8 @@ export function OperationsTab({ mode, data, updateData }: { mode: string; data: 
                                     </td>
                                     <td className="px-3 py-2 align-top">
                                         <span className={`px-1.5 py-0.5 rounded font-bold text-[9px] uppercase ${
+                                            mov.status === 'Completed' ? 'bg-green-100 text-green-700' :
+                                            mov.status === 'Arrived' ? 'bg-blue-100 text-blue-700' :
                                             mov.type === 'EMPTY' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'
                                         }`}>{mov.status}</span>
                                     </td>
@@ -181,7 +175,7 @@ export function OperationsTab({ mode, data, updateData }: { mode: string; data: 
                                         </div>
                                     </td>
                                     <td className="px-3 py-2 align-top">
-                                        <div className="font-medium text-gray-400 italic">{mov.distance} mi</div>
+                                        <div className="font-medium text-gray-400 italic">{mov.distance}</div>
                                     </td>
                                     <td className="px-3 py-2 align-top">
                                         <div className="flex flex-col gap-1.5 min-w-[120px]">
@@ -195,33 +189,27 @@ export function OperationsTab({ mode, data, updateData }: { mode: string; data: 
                                     <td className="px-3 py-2 align-top">
                                         <div className="flex flex-col gap-1.5 min-w-[110px]">
                                             <div className={fieldStandard}>{mov.schedStart}</div>
-                                            {mov.schedEnd && <div className={fieldStandard}>{mov.schedEnd}</div>}
+                                            <div className={fieldStandard}>{mov.schedEnd}</div>
                                         </div>
                                     </td>
                                     <td className="px-3 py-2 align-top">
-                                        <div className="flex flex-col gap-1.5">
-                                            <div className={fieldStandard}><span className="text-gray-400 text-[9px] uppercase mr-1 w-4">In</span>—</div>
-                                            <div className={fieldStandard}><span className="text-gray-400 text-[9px] uppercase mr-1 w-4">Out</span>—</div>
+                                        <div className="flex flex-col gap-1.5 min-w-[110px]">
+                                            <div className={fieldStandard}>{mov.actIn}</div>
+                                            <div className={fieldStandard}>{mov.actOut}</div>
                                         </div>
                                     </td>
                                 </tr>
                             ))}
                         </tbody>
                     </table>
-                    {allMovements.length === 0 && (
-                        <div className="text-center p-6 text-gray-400 italic text-xs uppercase tracking-wider">
-                            Adăugați stopuri în primul tab pentru a genera ruta de transport.
-                        </div>
-                    )}
                 </div>
             </div>
 
-            <AssetSelectModal 
+            <AssetSelectModal
                 isOpen={isAssetModalOpen}
                 onClose={() => setAssetModalOpen(false)}
                 onSelect={handleAssetsSelected}
             />
-
         </div>
     );
 }

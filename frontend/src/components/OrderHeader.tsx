@@ -18,21 +18,14 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
    const isEditing = mode === 'EDIT' || mode === 'CREATE';
    const isSearchMode = mode === 'SEARCH';
 
-   // --- STILURI ---
    const labelClass = "block text-[11px] text-[#5e6c84] font-bold uppercase tracking-wider mb-1";
 
-   // Input base
    const baseInput = "h-9 px-2 border rounded-[3px] text-sm font-bold text-[#172b4d] focus:border-[#0052cc] focus:ring-1 focus:ring-blue-200 outline-none transition-colors w-full";
-   // Input normal (activ/inactiv)
    const inputClass = `${baseInput} border-gray-400 bg-white disabled:bg-[#f0f2f5] disabled:text-gray-700 disabled:border-gray-300`;
-   // Input special pentru Search (alb in search, gri in rest)
    const searchInputClass = `${baseInput} ${isSearchMode ? 'bg-white border-gray-400' : 'bg-[#f0f2f5] border-gray-300 text-gray-700'}`;
-   // Butoanele din interiorul input-urilor
    const innerBtnClass = "absolute right-1 top-1 bottom-1 aspect-square flex items-center justify-center bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 text-[#0052cc] transition-all cursor-pointer";
-   // Hold Reason (Rosu daca e activ)
    const holdReasonClass = `${baseInput} ${data?.isHold ? 'border-red-500 bg-red-50 text-red-600 disabled:text-red-600 disabled:border-red-500 disabled:bg-red-50 font-bold' : 'border-gray-400 disabled:bg-[#f0f2f5] disabled:text-gray-700 disabled:border-gray-300'}`;
 
-   // Helpers pentru icoane status
    const getStatusIcon = (status: string) => {
       if (!status) return null;
       switch (status) {
@@ -67,13 +60,11 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
       <div className="bg-[#f4f5f7] border-b border-gray-300 px-6 py-5 shrink-0 z-10">
          <div className="flex gap-6 w-full">
 
-            {/* 1. ORDER & REF */}
             <div className="flex-1 flex flex-col gap-4 border-r border-gray-300 pr-6">
                <div>
                   <label className={labelClass}>Order #</label>
                   <input
                      type="text"
-                     // Daca e NEW (mod create), aratam gol vizual, dar pastram valoarea in spate
                      value={data?.orderNumber === 'NEW' ? '' : (data?.orderNumber || '')}
                      placeholder={data?.orderNumber === 'NEW' ? "" : ""}
                      readOnly={!isSearchMode}
@@ -88,7 +79,6 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
                         type="text"
                         value={data?.refNumber || ''}
                         onChange={(e) => setData('refNumber', e.target.value)}
-                        // Activ in Edit, Create si Search
                         disabled={mode === 'VIEW'}
                         className={`${inputClass} ${isRefDuplicate ? 'border-red-500 bg-red-50 text-red-600' : ''}`}
                      />
@@ -97,7 +87,6 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
                </div>
             </div>
 
-            {/* 2. DISPATCH & CUSTOMER */}
             <div className="flex-1 flex flex-col gap-4 border-r border-gray-300 pr-6">
                <div>
                   <label className={labelClass}>Dispatch</label>
@@ -105,7 +94,7 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
                      <input
                         type="text"
                         value={data?.dispatcher || ''}
-                        readOnly={true} // Selectam doar prin modal
+                        readOnly={true}
                         onClick={() => (isEditing || isSearchMode) && onOpenDispatch && onOpenDispatch()}
                         disabled={mode === 'VIEW'}
                         className={`${inputClass} pr-10 ${(isEditing || isSearchMode) ? 'cursor-pointer hover:bg-gray-50' : ''}`}
@@ -143,13 +132,11 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
                </div>
             </div>
 
-            {/* 3. ADDED BY & DATE (COLOANA NOUA) */}
             <div className="flex-1 flex flex-col gap-4 border-r border-gray-300 pr-6">
                <div>
                   <label className={labelClass}>Added By</label>
                   <div className="relative">
                      {isSearchMode ? (
-                        // In Search e dropdown/input
                         <input
                            type="text"
                            className={inputClass}
@@ -158,7 +145,6 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
                            onChange={(e) => setData('addedBy', e.target.value)}
                         />
                      ) : (
-                        // In rest e read-only
                         <input
                            type="text"
                            className={searchInputClass}
@@ -173,7 +159,6 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
                   <label className={labelClass}>Added At</label>
                   <div className="relative">
                      {isSearchMode ? (
-                        // In Search e Data Picker
                         <input
                            type="datetime-local"
                            className={inputClass}
@@ -181,11 +166,9 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
                            onChange={(e) => setData('addedAt', e.target.value)}
                         />
                      ) : (
-                        // In rest e Text read-only
                         <input
                            type="text"
                            className={searchInputClass}
-                           // Formatam frumos data daca exista, altfel gol
                            value={data?.addedAt ? data.addedAt.replace('T', ' ') : ''}
                            readOnly
                         />
@@ -195,12 +178,10 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
                </div>
             </div>
 
-            {/* 4. STATUSES */}
             <div className="flex-1 flex flex-col justify-between border-r border-gray-300 pr-6">
                <div>
                   <label className={labelClass}>Load Status</label>
                   {isSearchMode ? (
-                     // DROPDOWN IN SEARCH
                      <select
                         className={inputClass}
                         value={data?.status || ''}
@@ -215,7 +196,6 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
                         <option value="VOID">Void</option>
                      </select>
                   ) : (
-                     // BADGE IN REST
                      <div className={`h-9 px-3 max-w-[140px] flex items-center justify-center gap-2 text-sm font-bold rounded-[3px] border ${data?.status === 'VOID' ? 'bg-red-100 text-red-700 border-red-300' : 'bg-blue-50 text-[#0052cc] border-blue-300'}`}>
                         {getStatusIcon(data?.status)}
                         {data?.status || 'N/A'}
@@ -225,7 +205,6 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
                <div>
                   <label className={labelClass}>Invoice Status</label>
                   {isSearchMode ? (
-                     // DROPDOWN IN SEARCH
                      <select
                         className={inputClass}
                         value={data?.invoiceStatus || ''}
@@ -244,7 +223,6 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
                         <option value="REJECTED">Rejected</option>
                      </select>
                   ) : (
-                     // BADGE IN REST
                      <div className="h-9 px-3 max-w-[140px] flex items-center justify-center gap-2 text-xs font-bold text-gray-700 bg-white rounded-[3px] border border-gray-400">
                         {getInvoiceIcon(data?.invoiceStatus)}
                         {data?.invoiceStatus || 'N/A'}
@@ -253,7 +231,6 @@ export function OrderHeader({ mode, data, setData, onToggleHold, onOpenCustomer,
                </div>
             </div>
 
-            {/* 5. HOLD & REASON */}
             <div className="flex-1 flex flex-col gap-4">
                <div className="flex gap-4">
                   <div className="flex-1">

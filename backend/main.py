@@ -1,5 +1,5 @@
 from fastapi import FastAPI, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import inspect, text
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List
@@ -42,10 +42,13 @@ def _migrate_sqlite() -> None:
             ("driver1", "ALTER TABLE orders ADD COLUMN driver1 VARCHAR"),
             ("driver2", "ALTER TABLE orders ADD COLUMN driver2 VARCHAR"),
             ("is_high_value", "ALTER TABLE orders ADD COLUMN is_high_value BOOLEAN DEFAULT 0"),
+            ("extra_charges", "ALTER TABLE orders ADD COLUMN extra_charges TEXT"),
         ]:
             _add_column(conn, insp, "orders", column, ddl)
 
         _add_column(conn, insp, "stops", "extra_json", "ALTER TABLE stops ADD COLUMN extra_json TEXT")
+        _add_column(conn, insp, "stops", "actual_in", "ALTER TABLE stops ADD COLUMN actual_in VARCHAR")
+        _add_column(conn, insp, "stops", "actual_out", "ALTER TABLE stops ADD COLUMN actual_out VARCHAR")
 
         for column, ddl in [
             ("dot_number", "ALTER TABLE customers ADD COLUMN dot_number VARCHAR"),
@@ -314,11 +317,20 @@ def get_orders(
         query = query.filter(models.Order.status == status)
     if invoice_status:
         query = query.filter(models.Order.invoice_status == invoice_status)
-    return query.order_by(models.Order.id.desc()).all()
+    return (
+        query.options(joinedload(models.Order.stops))
+        .order_by(models.Order.id.desc())
+        .all()
+    )
 
 @app.get("/orders/{order_id}", response_model=schemas.Order)
 def get_order(order_id: int, db: Session = Depends(get_db)):
-    db_order = db.query(models.Order).filter(models.Order.id == order_id).first()
+    db_order = (
+        db.query(models.Order)
+        .options(joinedload(models.Order.stops))
+        .filter(models.Order.id == order_id)
+        .first()
+    )
     if not db_order:
         raise HTTPException(status_code=404, detail="Order not found")
     return db_order
@@ -357,6 +369,8 @@ def _apply_order_payload(db_order: models.Order, order: schemas.OrderCreate):
         db_order.added_by = order.addedBy
     if order.generalMeta is not None:
         db_order.general_meta = json.dumps(order.generalMeta)
+    if order.extraCharges is not None:
+        db_order.extra_charges = order.extraCharges
 
 def _normalize_and_validate_stops(stops: List[schemas.StopCreate]) -> List[schemas.StopCreate]:
     if len(stops) < 2:
@@ -445,6 +459,7 @@ def create_order(order: schemas.OrderCreate, db: Session = Depends(get_db)):
         hold_reason=order.holdReason,
         revision=order.revision,
         general_meta=json.dumps(order.generalMeta) if order.generalMeta else None,
+        extra_charges=order.extraCharges,
     )
     db.add(db_order)
     db.commit()
@@ -466,7 +481,7 @@ def update_order(order_id: int, order: schemas.OrderCreate, db: Session = Depend
     db.refresh(db_order)
     return db_order
 
-@app.put("/orders/{order_id}/assign/{pu_id}")
+@app.put("/orders/{order_id}/assign/{pu_id}", response_model=schemas.Order)
 def assign_order_to_power_unit(order_id: int, pu_id: int, db: Session = Depends(get_db)):
     db_order = db.query(models.Order).filter(models.Order.id == order_id).first()
     db_pu = db.query(models.DbPowerUnit).filter(models.DbPowerUnit.id == pu_id).first()
@@ -488,7 +503,73 @@ def assign_order_to_power_unit(order_id: int, pu_id: int, db: Session = Depends(
     db_order.driver2 = driver2.name if driver2 else ""
     
     db.commit()
-    return {"status": "success", "message": "Order preassigned successfully"}
+    db.refresh(db_order)
+    return db_order
+
+@app.put("/orders/{order_id}/dispatch", response_model=schemas.Order)
+def dispatch_order(order_id: int, db: Session = Depends(get_db)):
+    db_order = db.query(models.Order).filter(models.Order.id == order_id).first()
+    if not db_order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if not db_order.truck:
+        raise HTTPException(status_code=422, detail="Assign a power unit before dispatch.")
+    if db_order.status == "VOID":
+        raise HTTPException(status_code=422, detail="Cannot dispatch a void order.")
+    db_order.status = "IN PROGRESS"
+    db.commit()
+    db.refresh(db_order)
+    return db_order
+
+@app.put("/stops/{stop_id}/actuals", response_model=schemas.Stop)
+def update_stop_actuals(stop_id: int, payload: schemas.StopActualsUpdate, db: Session = Depends(get_db)):
+    db_stop = db.query(models.Stop).filter(models.Stop.id == stop_id).first()
+    if not db_stop:
+        raise HTTPException(status_code=404, detail="Stop not found")
+
+    if payload.actualIn is not None:
+        db_stop.actual_in = payload.actualIn.strip() if payload.actualIn else None
+    if payload.actualOut is not None:
+        if payload.actualOut and not db_stop.actual_in:
+            raise HTTPException(
+                status_code=422,
+                detail="Cannot set actual out without actual in.",
+            )
+        db_stop.actual_out = payload.actualOut.strip() if payload.actualOut else None
+
+    db_order = db.query(models.Order).filter(models.Order.id == db_stop.order_id).first()
+    if not db_order:
+        raise HTTPException(status_code=404, detail="Parent order not found")
+
+    order_stops = (
+        db.query(models.Stop)
+        .filter(models.Stop.order_id == db_order.id)
+        .order_by(models.Stop.sequence)
+        .all()
+    )
+    if not order_stops:
+        raise HTTPException(status_code=422, detail="Order has no stops.")
+
+    first_stop = order_stops[0]
+    last_stop = order_stops[-1]
+
+    if (
+        db_stop.id == first_stop.id
+        and db_stop.actual_in
+        and db_order.status == "PREASSIGNED"
+    ):
+        db_order.status = "IN PROGRESS"
+
+    if (
+        db_stop.id == last_stop.id
+        and db_stop.actual_out
+        and db_order.status == "IN PROGRESS"
+    ):
+        db_order.status = "DELIVERED"
+
+    db.commit()
+    db.refresh(db_stop)
+    return db_stop
+
 
 @app.put("/orders/{order_id}/unassign")
 def unassign_order_from_fleet(order_id: int, db: Session = Depends(get_db)):

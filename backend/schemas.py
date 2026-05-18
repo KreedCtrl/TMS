@@ -166,6 +166,27 @@ class Stop(StopBase):
         default=None,
         validation_alias=AliasChoices("extra_json", "extraJson"),
     )
+    actualIn: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("actual_in", "actualIn"),
+    )
+    actualOut: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("actual_out", "actualOut"),
+    )
+
+
+class StopActualsUpdate(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    actualIn: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("actual_in", "actualIn"),
+    )
+    actualOut: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("actual_out", "actualOut"),
+    )
 
 class OrderBase(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
@@ -249,6 +270,10 @@ class OrderBase(BaseModel):
         validation_alias=AliasChoices("rate_units", "rateUnits"),
     )
     revision: int = Field(default=1, validation_alias=AliasChoices("revision"))
+    extraCharges: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("extra_charges", "extraCharges"),
+    )
 
 class OrderCreate(OrderBase):
     stops: List[StopCreate]

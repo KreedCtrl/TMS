@@ -1,29 +1,181 @@
 import { useMemo, useState } from 'react';
-import { Plus, Trash2, Edit2, Paperclip, History, ArrowRight } from 'lucide-react';
+import { Plus, Trash2, History } from 'lucide-react';
 
-interface ChargeItem {
-    id: number;
-    type: string;
-    description: string;
-    hasFile: boolean;
-    payDriver: boolean;
-    rate: number;
-    driverPay: number;
+export type RatingLineRow = { id: number; description: string; amount: number };
+
+export type RatingChargesData = {
+    additions: RatingLineRow[];
+    deductions: RatingLineRow[];
+};
+
+const emptyRow = (): RatingLineRow => ({ id: Date.now() + Math.random(), description: '', amount: 0 });
+
+export function defaultRatingCharges(): RatingChargesData {
+    return { additions: [emptyRow()], deductions: [emptyRow()] };
+}
+
+export function parseRatingCharges(raw: unknown): RatingChargesData {
+    const fallback = defaultRatingCharges;
+    if (!raw) return fallback();
+    try {
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (Array.isArray(parsed)) {
+            const additions = parsed.map((row: any, i: number) => ({
+                id: row.id ?? Date.now() + i,
+                description: row.description ?? '',
+                amount: Number(row.amount) || 0,
+            }));
+            return {
+                additions: additions.length ? additions : [emptyRow()],
+                deductions: [emptyRow()],
+            };
+        }
+        if (parsed && typeof parsed === 'object') {
+            const mapRows = (arr: unknown): RatingLineRow[] => {
+                if (!Array.isArray(arr) || arr.length === 0) return [emptyRow()];
+                return arr.map((row: any, i: number) => ({
+                    id: row.id ?? Date.now() + i,
+                    description: row.description ?? '',
+                    amount: Number(row.amount) || 0,
+                }));
+            };
+            return {
+                additions: mapRows(parsed.additions),
+                deductions: mapRows(parsed.deductions),
+            };
+        }
+        return fallback();
+    } catch {
+        return fallback();
+    }
+}
+
+export function serializeRatingCharges(data: RatingChargesData): string {
+    return JSON.stringify(data);
+}
+
+/** @deprecated use RatingLineRow */
+export type AdditionalChargeRow = RatingLineRow;
+
+/** @deprecated use parseRatingCharges */
+export function parseExtraCharges(raw: unknown): RatingLineRow[] {
+    return parseRatingCharges(raw).additions;
 }
 
 interface RatingTabProps {
     mode: string;
     data: any;
     updateData: (field: string, value: any) => void;
+    ratingCharges: RatingChargesData;
+    setRatingCharges: (data: RatingChargesData) => void;
 }
 
-export function RatingTab({ mode, data, updateData }: RatingTabProps) {
-    const isEditing = mode !== 'VIEW';
+function DynamicChargeTable({
+    title,
+    subtitle,
+    rows,
+    isEditing,
+    onAdd,
+    onUpdate,
+    onDelete,
+    amountClassName,
+}: {
+    title: string;
+    subtitle: string;
+    rows: RatingLineRow[];
+    isEditing: boolean;
+    onAdd: () => void;
+    onUpdate: (id: number, patch: Partial<RatingLineRow>) => void;
+    onDelete: (id: number) => void;
+    amountClassName?: string;
+}) {
+    const inputClass =
+        'h-8 px-2 border border-gray-400 bg-white rounded-[3px] text-sm font-bold text-[#172b4d] focus:border-[#0052cc] focus:ring-1 focus:ring-blue-200 outline-none disabled:bg-[#f0f2f5] disabled:text-gray-700 disabled:border-gray-300 transition-colors w-full';
+    const addTableBtn =
+        'flex items-center gap-1 px-2 py-1 bg-white border border-gray-400 rounded text-[10px] font-bold text-[#0052cc] hover:bg-blue-50 transition-all disabled:opacity-50 disabled:bg-gray-100';
 
-    const labelClass = "block text-[10px] text-[#5e6c84] font-bold uppercase tracking-wider mb-0.5";
-    const inputClass = "h-8 px-2 border border-gray-400 bg-white rounded-[3px] text-sm font-bold text-[#172b4d] focus:border-[#0052cc] focus:ring-1 focus:ring-blue-200 outline-none disabled:bg-[#f0f2f5] disabled:text-gray-700 disabled:border-gray-300 transition-colors w-full";
-    const selectClass = "h-8 px-1 border border-gray-400 bg-white rounded-[3px] text-sm font-bold text-[#172b4d] focus:border-[#0052cc] outline-none disabled:bg-[#f0f2f5] w-full";
-    const toolBtn = "flex items-center gap-1 px-2 py-1 bg-white border border-gray-400 rounded text-[10px] font-bold text-[#172b4d] hover:bg-gray-50 transition-all disabled:opacity-50 disabled:bg-gray-100 disabled:text-gray-400";
+    const total = rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
+
+    return (
+        <div className="flex flex-col gap-3 flex-1 min-h-0">
+            <div className="flex justify-between items-start gap-2">
+                <div>
+                    <h3 className="text-base font-bold text-[#172b4d]">{title}</h3>
+                    <p className="text-[10px] text-gray-500 font-medium uppercase tracking-wide">{subtitle}</p>
+                </div>
+                <button type="button" disabled={!isEditing} onClick={onAdd} className={addTableBtn}>
+                    <Plus size={12} /> Add
+                </button>
+            </div>
+
+            <div className="border border-gray-300 rounded overflow-hidden flex-1 min-h-[160px] flex flex-col">
+                <table className="w-full text-xs">
+                    <thead className="bg-gray-100 font-bold text-gray-600 uppercase border-b border-gray-300 sticky top-0">
+                        <tr>
+                            <th className="px-2 py-1.5 text-left border-r">Description</th>
+                            <th className="px-2 py-1.5 text-right w-28 border-r">Amount</th>
+                            <th className="px-2 py-1.5 w-10" />
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200 bg-white">
+                        {rows.map((row) => (
+                            <tr key={row.id}>
+                                <td className="p-1 border-r">
+                                    <input
+                                        disabled={!isEditing}
+                                        type="text"
+                                        className={inputClass}
+                                        placeholder="Description"
+                                        value={row.description}
+                                        onChange={(e) => onUpdate(row.id, { description: e.target.value })}
+                                    />
+                                </td>
+                                <td className="p-1 border-r">
+                                    <input
+                                        disabled={!isEditing}
+                                        type="number"
+                                        className={`${inputClass} text-right ${amountClassName ?? ''}`}
+                                        value={row.amount}
+                                        onChange={(e) =>
+                                            onUpdate(row.id, { amount: Number(e.target.value) || 0 })
+                                        }
+                                    />
+                                </td>
+                                <td className="p-1 text-center">
+                                    <button
+                                        type="button"
+                                        disabled={!isEditing}
+                                        onClick={() => onDelete(row.id)}
+                                        className="p-1 text-red-500 hover:bg-red-50 rounded disabled:opacity-40"
+                                        title="Delete row"
+                                    >
+                                        <Trash2 size={14} />
+                                    </button>
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+            <div className="flex justify-end items-center gap-2 text-xs">
+                <span className="font-bold text-gray-500 uppercase">{subtitle} Total</span>
+                <span className={`font-mono font-bold text-sm ${amountClassName ?? 'text-[#172b4d]'}`}>
+                    ${total.toFixed(2)}
+                </span>
+            </div>
+        </div>
+    );
+}
+
+export function RatingTab({ mode, data, updateData, ratingCharges, setRatingCharges }: RatingTabProps) {
+    const isEditing = mode !== 'VIEW';
+    const { additions, deductions } = ratingCharges;
+
+    const labelClass = 'block text-[10px] text-[#5e6c84] font-bold uppercase tracking-wider mb-0.5';
+    const inputClass =
+        'h-8 px-2 border border-gray-400 bg-white rounded-[3px] text-sm font-bold text-[#172b4d] focus:border-[#0052cc] focus:ring-1 focus:ring-blue-200 outline-none disabled:bg-[#f0f2f5] disabled:text-gray-700 disabled:border-gray-300 transition-colors w-full';
+    const selectClass =
+        'h-8 px-1 border border-gray-400 bg-white rounded-[3px] text-sm font-bold text-[#172b4d] focus:border-[#0052cc] outline-none disabled:bg-[#f0f2f5] w-full';
 
     const rateMethod = data?.rateMethod ?? 'Flat Rate';
     const rate = Number(data?.rate ?? 0);
@@ -35,29 +187,41 @@ export function RatingTab({ mode, data, updateData }: RatingTabProps) {
         return rate * (Number.isFinite(rateUnits) ? rateUnits : 0);
     }, [rateMethod, rate, rateUnits]);
 
-    const [addCharges, setAddCharges] = useState<ChargeItem[]>([]);
-    const [expenses, setExpenses] = useState<ChargeItem[]>([]);
-    const [selectedChargeId, setSelectedChargeId] = useState<number | null>(null);
-    const [selectedExpenseId, setSelectedExpenseId] = useState<number | null>(null);
+    const additionsTotal = useMemo(
+        () => additions.reduce((sum, row) => sum + (Number(row.amount) || 0), 0),
+        [additions]
+    );
+    const deductionsTotal = useMemo(
+        () => deductions.reduce((sum, row) => sum + (Number(row.amount) || 0), 0),
+        [deductions]
+    );
 
-    const [activityLog] = useState([
-        { date: '>', text: 'Billing history...' },
-    ]);
+    const totalRate = linehaul + additionsTotal - deductionsTotal;
+    const totalInvoice = totalRate;
 
-    const totalAddChargesRevenue = addCharges.reduce((acc, curr) => acc + curr.rate, 0);
-    const totalInvoice = linehaul + totalAddChargesRevenue;
+    const [activityLog] = useState([{ date: '>', text: 'Billing history...' }]);
 
-    const handleDeleteCharge = () => {
-        if (selectedChargeId) setAddCharges(addCharges.filter((c) => c.id !== selectedChargeId));
-        setSelectedChargeId(null);
+    const patchAdditions = (next: RatingLineRow[]) =>
+        setRatingCharges({ ...ratingCharges, additions: next });
+    const patchDeductions = (next: RatingLineRow[]) =>
+        setRatingCharges({ ...ratingCharges, deductions: next });
+
+    const addAddition = () => patchAdditions([...additions, emptyRow()]);
+    const addDeduction = () => patchDeductions([...deductions, emptyRow()]);
+
+    const deleteAddition = (id: number) => {
+        const next = additions.filter((r) => r.id !== id);
+        patchAdditions(next.length ? next : [emptyRow()]);
     };
-    const handleDeleteExpense = () => {
-        if (selectedExpenseId) setExpenses(expenses.filter((c) => c.id !== selectedExpenseId));
-        setSelectedExpenseId(null);
+    const deleteDeduction = (id: number) => {
+        const next = deductions.filter((r) => r.id !== id);
+        patchDeductions(next.length ? next : [emptyRow()]);
     };
-    const handleAddToRevenue = () => {
-        alert('Beta: copy expense to additional charges will be wired when charge APIs exist.');
-    };
+
+    const updateAddition = (id: number, patch: Partial<RatingLineRow>) =>
+        patchAdditions(additions.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+    const updateDeduction = (id: number, patch: Partial<RatingLineRow>) =>
+        patchDeductions(deductions.map((r) => (r.id === id ? { ...r, ...patch } : r)));
 
     return (
         <div className="flex h-full flex-col bg-white">
@@ -126,7 +290,9 @@ export function RatingTab({ mode, data, updateData }: RatingTabProps) {
                         </div>
 
                         <div>
-                            <label className={labelClass}>{rateMethod === 'Flat Rate' ? 'Rate' : 'Rate (per unit)'}</label>
+                            <label className={labelClass}>
+                                {rateMethod === 'Flat Rate' ? 'Rate' : 'Rate (per unit)'}
+                            </label>
                             <div className="relative w-48">
                                 <span className="absolute left-2 top-1.5 text-gray-500 font-bold">$</span>
                                 <input
@@ -167,9 +333,11 @@ export function RatingTab({ mode, data, updateData }: RatingTabProps) {
                             <div className="w-24">
                                 <label className={labelClass}>Revision #</label>
                                 <div className="flex items-center">
-                                    <span className="bg-gray-100 border border-r-0 border-gray-400 text-gray-500 h-8 px-2 flex items-center rounded-l text-xs font-bold">REV</span>
+                                    <span className="bg-gray-100 border border-r-0 border-gray-400 text-gray-500 h-8 px-2 flex items-center rounded-l text-xs font-bold">
+                                        REV
+                                    </span>
                                     <input
-                                        disabled={true}
+                                        disabled
                                         type="number"
                                         className={`${inputClass} rounded-l-none text-center bg-gray-100 text-gray-500`}
                                         value={data?.revision ?? 1}
@@ -178,12 +346,23 @@ export function RatingTab({ mode, data, updateData }: RatingTabProps) {
                             </div>
                         </div>
 
+                        <div className="grid grid-cols-2 gap-3 text-xs">
+                            <div className="bg-green-50 border border-green-200 rounded p-2">
+                                <div className="text-[10px] font-bold text-green-800 uppercase">Profit (+)</div>
+                                <div className="font-mono font-bold text-green-700">+${additionsTotal.toFixed(2)}</div>
+                            </div>
+                            <div className="bg-red-50 border border-red-200 rounded p-2">
+                                <div className="text-[px] font-bold text-red-800 uppercase">Deductions (−)</div>
+                                <div className="font-mono font-bold text-red-700">−${deductionsTotal.toFixed(2)}</div>
+                            </div>
+                        </div>
+
                         <div>
                             <label className={labelClass}>Total Invoice Amount</label>
                             <div className="relative">
                                 <span className="absolute left-2 top-1.5 text-green-600 font-bold">$</span>
                                 <input
-                                    disabled={true}
+                                    disabled
                                     type="text"
                                     className={`${inputClass} pl-6 font-extrabold text-green-700 bg-green-50 border-green-200`}
                                     value={totalInvoice.toFixed(2)}
@@ -191,12 +370,12 @@ export function RatingTab({ mode, data, updateData }: RatingTabProps) {
                             </div>
                         </div>
 
-                        <div className="flex-1 border border-gray-300 rounded bg-gray-50 flex flex-col">
+                        <div className="flex-1 border border-gray-300 rounded bg-gray-50 flex flex-col min-h-[100px]">
                             <div className="px-3 py-2 border-b border-gray-200 bg-gray-100 flex items-center gap-2">
                                 <History size={14} className="text-gray-500" />
                                 <span className="text-xs font-bold text-gray-600 uppercase">Activity Log</span>
                             </div>
-                            <div className="p-2 space-y-2 overflow-y-auto h-24">
+                            <div className="p-2 space-y-2 overflow-y-auto flex-1">
                                 {activityLog.map((log, idx) => (
                                     <div key={idx} className="flex gap-2 text-xs">
                                         <span className="font-mono text-gray-500 shrink-0">{log.date}</span>
@@ -208,100 +387,31 @@ export function RatingTab({ mode, data, updateData }: RatingTabProps) {
                     </div>
                 </div>
 
-                <div className="grid grid-cols-2">
-                    <div className="p-6 border-r border-gray-400 flex flex-col gap-4">
-                        <div className="flex justify-between items-center">
-                            <h3 className="text-base font-bold text-[#172b4d]">Additional Charges</h3>
-                            <div className="flex gap-1">
-                                <button disabled={!isEditing} type="button" className={toolBtn} onClick={() => alert('Beta: charge editor coming soon.')}>
-                                    <Plus size={12} /> Add
-                                </button>
-                                <button disabled={!isEditing || !selectedChargeId} type="button" className={toolBtn}>
-                                    <Edit2 size={12} /> Edit
-                                </button>
-                                <button disabled={!isEditing || !selectedChargeId} type="button" onClick={handleDeleteCharge} className={`${toolBtn} hover:text-red-600`}>
-                                    <Trash2 size={12} /> Delete
-                                </button>
-                            </div>
-                        </div>
-                        <div className="border border-gray-300 rounded overflow-hidden flex-1 min-h-[150px]">
-                            <table className="w-full text-xs">
-                                <thead className="bg-gray-100 font-bold text-gray-600 uppercase border-b border-gray-300">
-                                    <tr>
-                                        <th className="px-2 py-1.5 text-left border-r w-24">Type</th>
-                                        <th className="px-2 py-1.5 text-left border-r">Description</th>
-                                        <th className="px-2 py-1.5 text-center border-r w-10">File</th>
-                                        <th className="px-2 py-1.5 text-center border-r w-16">Pay Drv</th>
-                                        <th className="px-2 py-1.5 text-right border-r w-20">Rate</th>
-                                        <th className="px-2 py-1.5 text-right w-20">Drv Pay</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-gray-200 bg-white cursor-pointer">
-                                    {addCharges.map((chg) => (
-                                        <tr
-                                            key={chg.id}
-                                            onClick={() => setSelectedChargeId(chg.id)}
-                                            className={`transition-colors ${selectedChargeId === chg.id ? 'bg-blue-50' : 'hover:bg-gray-50'}`}
-                                        >
-                                            <td className="p-2 border-r font-medium text-[#172b4d]">{chg.type}</td>
-                                            <td className="p-2 border-r text-gray-600 truncate">{chg.description}</td>
-                                            <td className="p-2 border-r text-center">{chg.hasFile ? <Paperclip size={12} className="mx-auto text-blue-600" /> : '-'}</td>
-                                            <td className="p-2 border-r text-center">{chg.payDriver ? <span className="text-green-600 font-bold">Yes</span> : 'No'}</td>
-                                            <td className="p-2 border-r text-right font-mono font-bold text-green-600">${chg.rate.toFixed(2)}</td>
-                                            <td className="p-2 text-right font-mono text-gray-600">${chg.driverPay.toFixed(2)}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
+                <div className="grid grid-cols-2 min-h-[280px]">
+                    <div className="p-6 border-r border-gray-400 flex flex-col">
+                        <DynamicChargeTable
+                            title="Charge Details (Advanced)"
+                            subtitle="Profit (+)"
+                            rows={additions}
+                            isEditing={isEditing}
+                            onAdd={addAddition}
+                            onUpdate={updateAddition}
+                            onDelete={deleteAddition}
+                            amountClassName="text-green-700"
+                        />
                     </div>
 
-                    <div className="p-6 flex flex-col gap-4">
-                        <div className="flex justify-between items-center">
-                            <h3 className="text-base font-bold text-[#172b4d]">Expenses</h3>
-                            <div className="flex gap-1 flex-wrap justify-end">
-                                <button disabled={!isEditing || !selectedExpenseId} type="button" onClick={handleAddToRevenue} className={`${toolBtn} text-blue-600 border-blue-200 bg-blue-50 hover:bg-blue-100`}>
-                                    <ArrowRight size={12} className="rotate-[-45deg]" /> Add to Charges
-                                </button>
-                                <button disabled={!isEditing} type="button" className={toolBtn} onClick={() => alert('Beta: expense editor coming soon.')}>
-                                    <Plus size={12} /> Add
-                                </button>
-                                <button disabled={!isEditing || !selectedExpenseId} type="button" className={toolBtn}>
-                                    <Edit2 size={12} /> Edit
-                                </button>
-                                <button disabled={!isEditing || !selectedExpenseId} type="button" onClick={handleDeleteExpense} className={`${toolBtn} hover:text-red-600`}>
-                                    <Trash2 size={12} /> Delete
-                                </button>
-                            </div>
-                        </div>
-                        <div className="border border-gray-300 rounded overflow-hidden flex-1 min-h-[150px]">
-                            <table className="w-full text-xs">
-                                <thead className="bg-gray-100 font-bold text-gray-600 uppercase border-b border-gray-300">
-                                    <tr>
-                                        <th className="px-2 py-1.5 text-left border-r w-24">Type</th>
-                                        <th className="px-2 py-1.5 text-left border-r">Description</th>
-                                        <th className="px-2 py-1.5 text-center border-r w-10">File</th>
-                                        <th className="px-2 py-1.5 text-center border-r w-16">Chg Drv</th>
-                                        <th className="px-2 py-1.5 text-right w-20">Amount</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-gray-200 bg-white cursor-pointer">
-                                    {expenses.map((exp) => (
-                                        <tr
-                                            key={exp.id}
-                                            onClick={() => setSelectedExpenseId(exp.id)}
-                                            className={`transition-colors ${selectedExpenseId === exp.id ? 'bg-blue-50' : 'hover:bg-gray-50'}`}
-                                        >
-                                            <td className="p-2 border-r font-medium text-[#172b4d]">{exp.type}</td>
-                                            <td className="p-2 border-r text-gray-600 truncate">{exp.description}</td>
-                                            <td className="p-2 border-r text-center">{exp.hasFile ? <Paperclip size={12} className="mx-auto text-blue-600" /> : '-'}</td>
-                                            <td className="p-2 border-r text-center">{exp.payDriver ? <span className="text-red-600 font-bold">Yes</span> : 'No'}</td>
-                                            <td className="p-2 text-right font-mono font-bold text-red-600">${exp.driverPay.toFixed(2)}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
+                    <div className="p-6 flex flex-col">
+                        <DynamicChargeTable
+                            title="Expenses"
+                            subtitle="Deductions (−)"
+                            rows={deductions}
+                            isEditing={isEditing}
+                            onAdd={addDeduction}
+                            onUpdate={updateDeduction}
+                            onDelete={deleteDeduction}
+                            amountClassName="text-red-700"
+                        />
                     </div>
                 </div>
             </div>

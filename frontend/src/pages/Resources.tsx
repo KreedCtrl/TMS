@@ -149,7 +149,6 @@ export function Resources() {
 
         let dataToSave = { ...formData };
 
-        // Logică specială pentru Power Units: dacă Driver 1 e gol dar Driver 2 are valoare, D2 devine D1
         if (selectedCategory === 'power_units') {
             const d1 = dataToSave.driver_id || dataToSave.driverId;
             const d2 = dataToSave.driver2_id || dataToSave.driver2Id;
@@ -185,7 +184,6 @@ export function Resources() {
         const confirmDelete = window.confirm(`Sigur doriți să ștergeți acest Power Unit (${selectedItem.name})?`);
         if (!confirmDelete) return;
 
-        // NOTĂ: Aici se va insera verificarea viitoare pentru statusul 'In Progress' / 'Preassigned'
         setLoading(true);
         try {
             await api.deleteResource('power_units', selectedItem.id);
@@ -232,7 +230,6 @@ export function Resources() {
             </div>
         );
 
-        // 1. DISPATCHERS
         if (selectedCategory === 'dispatchers') {
             return (
                 <div className="grid grid-cols-2 gap-4">
@@ -253,7 +250,6 @@ export function Resources() {
             );
         }
 
-        // 2. CUSTOMERS
         if (selectedCategory === 'customers') {
             return (
                 <div className="grid grid-cols-2 gap-4">
@@ -298,7 +294,6 @@ export function Resources() {
             );
         }
 
-        // 3. LOCATIONS
         if (selectedCategory === 'locations') {
             return (
                 <div className="grid grid-cols-2 gap-4">
@@ -328,7 +323,6 @@ export function Resources() {
             );
         }
 
-        // 4. DRIVERS
         if (selectedCategory === 'drivers') {
             return (
                 <div className="grid grid-cols-2 gap-4">
@@ -349,7 +343,6 @@ export function Resources() {
             );
         }
 
-        // 5. TRUCKS
         if (selectedCategory === 'trucks') {
             return (
                 <div className="grid grid-cols-2 gap-4">
@@ -374,7 +367,6 @@ export function Resources() {
             );
         }
 
-        // 6. TRAILERS
         if (selectedCategory === 'trailers') {
             return (
                 <div className="grid grid-cols-2 gap-4">
@@ -400,7 +392,6 @@ export function Resources() {
             );
         }
 
-        // 7. POWER UNITS
         if (selectedCategory === 'power_units') {
             return (
                 <div className="grid grid-cols-2 gap-4">
@@ -456,7 +447,6 @@ export function Resources() {
                             className={commonInputClass}
                         >
                             <option value="">-- None --</option>
-                            {/* FILTRU: Afișăm în Driver 2 doar șoferii care NU sunt selectați ca Driver 1 */}
                             {drivers
                                 .filter(d => d.id !== (formData.driver_id || formData.driverId))
                                 .map(d => (
@@ -508,7 +498,6 @@ export function Resources() {
 
     return (
         <div className="flex flex-col h-full bg-white">
-            {/* Top Horizontal Tabs */}
             <div className="flex border-b border-gray-300 bg-gray-50 px-2 pt-1 shrink-0">
                 {categories.map((cat) => (
                     <button
@@ -525,7 +514,6 @@ export function Resources() {
             </div>
 
             <div className="flex flex-1 overflow-hidden">
-                {/* Left Pane - List View */}
                 <div className="w-64 border-r border-gray-300 bg-white flex flex-col shrink-0">
                     <div className="p-3 border-b border-gray-200 flex flex-col gap-2 bg-gray-50">
                         <input
@@ -559,13 +547,11 @@ export function Resources() {
                                     >
                                         <div className="flex justify-between items-center gap-1">
                                             <div className="font-bold text-gray-700 truncate">{item.displayName}</div>
-                                            {/* Status Badge informativ pe fiecare rand in lista */}
                                             <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase shrink-0 ${item.status === 'ACTIVE' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-400'
                                                 }`}>
                                                 {item.status === 'ACTIVE' ? 'Act' : 'Inact'}
                                             </span>
                                         </div>
-                                        {/* Afisare auxiliara pentru office la dispatcheri */}
                                         {selectedCategory === 'dispatchers' && item.office && (
                                             <div className="text-[10px] text-gray-400 font-medium mt-0.5">Office: {item.office}</div>
                                         )}
@@ -576,7 +562,6 @@ export function Resources() {
                     </div>
                 </div>
 
-                {/* Right Pane - Detail View */}
                 <div className="flex-1 bg-gray-50 flex flex-col overflow-hidden">
                     {selectedItem ? (
                         <>
@@ -587,7 +572,6 @@ export function Resources() {
                                 <div className="flex gap-2">
                                     {!isEditing ? (
                                         <>
-                                            {/* Buton de Delete operational dedicat exclusiv pentru Power Units */}
                                             {selectedCategory === 'power_units' && selectedItem.id !== -1 && (
                                                 <button
                                                     onClick={handleDeletePowerUnit}

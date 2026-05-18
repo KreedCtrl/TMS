@@ -4,8 +4,8 @@ import {
    Search, Phone, Mail, X
 } from 'lucide-react';
 import { LocationSearchModal } from './modals/LocationSearchModal';
+import { processDateShortcut, processTimeShortcut } from '../utils/scheduleShortcuts';
 
-// --- DEFINITII DE TIPURI ---
 interface Reference { id: number; type: string; value: string; units: string; }
 interface Comment { id: number; type: string; text: string; }
 
@@ -35,26 +35,20 @@ interface StopItem {
    notes?: string;
 }
 
-// Props pe care le primim din App.tsx
 interface StopsTabProps {
    mode: string;
-   stops: StopItem[];               // <--- LISTA DE OPRIRI DIN PARENTE
-   setStops: (stops: StopItem[]) => void; // <--- FUNCTIA DE MODIFICARE DIN PARENTE
+   stops: StopItem[];
+   setStops: (stops: StopItem[]) => void;
 }
 
 export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
    const isEditing = mode !== 'VIEW';
 
-   // State local doar pentru UI (ce stop este selectat, daca e deschis modalul)
    const [selectedId, setSelectedId] = useState<number>(stops[0]?.id || 1);
    const [isLocModalOpen, setLocModalOpen] = useState(false);
 
-   // Determinam stop-ul curent pe baza ID-ului selectat
-   // Folosim un fallback la stops[0] sau un obiect gol ca sa nu crape daca stergem tot
    const currentStop = stops.find(s => s.id === selectedId) || stops[0];
 
-   // --- FUNCTIA UNIVERSALA DE UPDATE ---
-   // Aceasta functie trimite modificarile inapoi in App.tsx
    const updateField = (field: keyof StopItem, value: any) => {
       const newStops = stops.map(s =>
          s.id === currentStop.id ? { ...s, [field]: value } : s
@@ -62,30 +56,15 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
       setStops(newStops);
    };
 
-   const processDateShortcut = (input: string): string => {
-      const today = new Date();
-      const regex = /^t(?:([+-])(\d+))?$/i;
-      const match = input.toLowerCase().trim().match(regex);
-
-      if (!match) return input; // Dacă nu e shortcut, returnăm ce a scris userul
-
-      const operation = match[1]; // + sau -
-      const days = match[2] ? parseInt(match[2]) : 0;
-      const targetDate = new Date(today);
-
-      if (operation === '+') targetDate.setDate(today.getDate() + days);
-      else if (operation === '-') targetDate.setDate(today.getDate() - days);
-
-      const d = String(targetDate.getDate()).padStart(2, '0');
-      const m = String(targetDate.getMonth() + 1).padStart(2, '0');
-      const y = String(targetDate.getFullYear()).slice(-2);
-
-      return `${d}/${m}/${y}`;
+   const handleDateShortcut = (field: 'dateFrom' | 'dateTill', raw: string) => {
+      updateField(field, processDateShortcut(raw));
    };
 
-   // --- LOGICA MODAL LOCATIE ---
+   const handleTimeShortcut = (field: 'timeFrom' | 'timeTill', raw: string) => {
+      updateField(field, processTimeShortcut(raw));
+   };
+
    const handleLocationSelect = (loc: any) => {
-      // Cand alegem o locatie, actualizam mai multe campuri deodata
       const newStops = stops.map(s => s.id === currentStop.id ? {
          ...s,
          name: loc.name,
@@ -97,7 +76,6 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
       setStops(newStops);
    };
 
-   // --- LOGICA HELPERS (Strict, Delete) ---
    const toggleStrict = () => {
       updateField('isStrict', !currentStop.isStrict);
    };
@@ -193,8 +171,6 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
       setSelectedId(splitPu.id);
    };
 
-   // --- LOGICA REFS & COMMENTS (Tabelele mici) ---
-   // Aici lucram cu array-uri imbricate, deci logica e putin mai complexa
 
    const addRef = () => {
       const newRef = { id: Math.random(), type: '', value: '', units: '' };
@@ -224,20 +200,17 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
       updateField('comments', newComms);
    };
 
-   // --- STILURI CSS ---
    const labelClass = "block text-[11px] text-[#5e6c84] font-bold uppercase tracking-wider mb-1";
    const inputClass = "h-9 px-2 border border-gray-400 bg-white rounded-[3px] text-sm font-bold text-[#172b4d] focus:border-[#0052cc] focus:ring-1 focus:ring-blue-200 outline-none disabled:bg-[#f0f2f5] disabled:text-gray-700 disabled:border-gray-300 transition-colors w-full";
    const toolBtnBase = "flex items-center justify-center gap-1.5 py-1.5 px-1 text-[11px] font-bold border rounded shadow-sm transition-all cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed";
    const addTableBtn = "flex items-center gap-1 px-2 py-1 bg-white border border-gray-400 rounded text-[10px] font-bold text-[#0052cc] hover:bg-blue-50 transition-all disabled:opacity-50 disabled:bg-gray-100";
    const strictInputClass = `${inputClass} ${currentStop?.isStrict ? 'border-red-500 bg-red-50 disabled:border-red-500 disabled:bg-red-50 disabled:text-red-700' : ''}`;
 
-   // Daca cumva nu avem niciun stop (caz extrem), afisam un mesaj
    if (!currentStop) return <div className="p-4 text-red-500">No stop selected or available.</div>;
 
    return (
       <div className="flex h-full border-t border-gray-300">
 
-         {/* --- LISTA DIN STANGA --- */}
          <div className="w-[450px] border-r border-gray-300 bg-[#f4f5f7] flex flex-col shrink-0">
             <div className="bg-[#f4f5f7] border-b border-gray-300 px-4 py-3 shrink-0">
                <h2 className="text-base font-bold text-[#172b4d] flex items-center gap-2">All stops</h2>
@@ -292,7 +265,6 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
             </div>
          </div>
 
-         {/* --- ZONA DE DETALII (DREAPTA) --- */}
          <div className="flex-1 bg-white overflow-y-auto flex flex-col relative">
             <div className="sticky top-0 bg-[#f4f5f7] border-b border-gray-300 px-6 h-12 flex justify-between items-center shrink-0 z-20">
                <h2 className="text-base font-bold text-[#172b4d] flex items-center gap-2">
@@ -308,7 +280,6 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
 
                <div className="grid grid-cols-2 gap-8">
 
-                  {/* RAND 1: Type & Search */}
                   <div className="flex gap-4">
                      <div className="w-[150px]">
                         <label className={labelClass}>Type</label>
@@ -328,7 +299,7 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                         <label className={labelClass}>&nbsp;</label>
                         <button
                            disabled={!isEditing}
-                           onClick={() => setLocModalOpen(true)} // Deschidem modalul
+                           onClick={() => setLocModalOpen(true)}
                            className="h-9 px-4 flex items-center gap-2 bg-white border border-gray-400 rounded text-sm font-bold text-[#172b4d] hover:bg-blue-50 hover:border-[#0052cc] transition-all disabled:opacity-50 disabled:bg-gray-50 w-full justify-center"
                         >
                            <Search size={16} strokeWidth={2.5} /> Search Location
@@ -336,7 +307,6 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                      </div>
                   </div>
 
-                  {/* RAND 1: Strict Checkbox */}
                   <div>
                      <label className={`${labelClass} cursor-pointer`} onClick={() => isEditing && toggleStrict()}>Strict Appt</label>
                      <div className="h-9 flex items-center">
@@ -352,7 +322,6 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                      </div>
                   </div>
 
-                  {/* RAND 2: Location Name */}
                   <div>
                      <label className={labelClass}>Location Name</label>
                      <input
@@ -364,7 +333,6 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                      />
                   </div>
 
-                  {/* RAND 2: Schedule (Date/Time) */}
                   <div>
                      <label className={labelClass}>Scheduled Between</label>
                      <div className="flex gap-4">
@@ -375,11 +343,7 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                               placeholder="dd/mm/yy"
                               value={currentStop.dateFrom}
                               onChange={(e) => updateField('dateFrom', e.target.value)}
-                              // Aici aplicăm scurtătura când userul termină de scris
-                              onBlur={(e) => {
-                                 const processed = processDateShortcut(e.target.value);
-                                 updateField('dateFrom', processed);
-                              }}
+                              onBlur={(e) => handleDateShortcut('dateFrom', e.target.value)}
                            />
                            <input
                               disabled={!isEditing}
@@ -388,17 +352,18 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                               placeholder="Time"
                               value={currentStop.timeFrom}
                               onChange={(e) => updateField('timeFrom', e.target.value)}
+                              onBlur={(e) => handleTimeShortcut('timeFrom', e.target.value)}
                            />
                         </div>
                         <div className="flex items-center text-gray-400 font-bold">-</div>
                         <div className="flex-1 flex gap-1">
                            <input
-                              disabled={!isEditing}
                               type="text"
                               className={strictInputClass}
-                              placeholder="Date"
+                              placeholder="dd/mm/yy"
                               value={currentStop.dateTill}
                               onChange={(e) => updateField('dateTill', e.target.value)}
+                              onBlur={(e) => handleDateShortcut('dateTill', e.target.value)}
                            />
                            <input
                               disabled={!isEditing}
@@ -407,12 +372,12 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                               placeholder="Time"
                               value={currentStop.timeTill}
                               onChange={(e) => updateField('timeTill', e.target.value)}
+                              onBlur={(e) => handleTimeShortcut('timeTill', e.target.value)}
                            />
                         </div>
                      </div>
                   </div>
 
-                  {/* RAND 3: Address 1 */}
                   <div>
                      <label className={labelClass}>Address 1</label>
                      <input
@@ -424,7 +389,6 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                      />
                   </div>
 
-                  {/* RAND 3: Contact Name */}
                   <div>
                      <label className={labelClass}>Contact Name</label>
                      <input
@@ -436,7 +400,6 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                      />
                   </div>
 
-                  {/* RAND 4: Address 2 */}
                   <div>
                      <label className={labelClass}>Address 2</label>
                      <input
@@ -449,7 +412,6 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                      />
                   </div>
 
-                  {/* RAND 4: Phone & Email */}
                   <div className="flex gap-4">
                      <div className="flex-1">
                         <label className={labelClass}>Phone</label>
@@ -480,7 +442,6 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                      </div>
                   </div>
 
-                  {/* RAND 5: City/State/Zip (Read Only) */}
                   <div className="grid grid-cols-3 gap-2">
                      <div className="col-span-1">
                         <label className={labelClass}>City</label>
@@ -498,9 +459,7 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
 
                </div>
 
-               {/* --- TABELE JOS: REFS & COMMENTS --- */}
                <div className="grid grid-cols-2 gap-8 pt-6 border-t border-gray-300">
-                  {/* REFERENCES SECTION */}
                   <div>
                      <div className="flex justify-between items-center mb-2">
                         <label className={labelClass}>References & Freight</label>
@@ -530,7 +489,6 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                      </div>
                   </div>
 
-                  {/* COMMENTS SECTION */}
                   <div>
                      <div className="flex justify-between items-center mb-2">
                         <label className={labelClass}>Comments / Instructions</label>
@@ -565,7 +523,6 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
             </div>
          </div>
 
-         {/* COMPONENTA MODAL */}
          <LocationSearchModal
             isOpen={isLocModalOpen}
             onClose={() => setLocModalOpen(false)}

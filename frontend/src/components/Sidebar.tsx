@@ -1,12 +1,10 @@
 import { Truck, Calendar, Settings, FileText, PieChart } from 'lucide-react';
 
-// 1. Definim ce date primeste Sidebar-ul
 interface SidebarProps {
   activePage: string;
   onNavigate: (page: string) => void;
 }
 
-// 2. Adaugam props in functie
 export function Sidebar({ activePage, onNavigate }: SidebarProps) {
 
   const getButtonClass = (pageName: string) => {
@@ -20,15 +18,12 @@ export function Sidebar({ activePage, onNavigate }: SidebarProps) {
   return (
     <div className="w-[72px] bg-[#F4F5F7] flex flex-col items-center py-6 h-full border-r border-gray-300 shrink-0 z-50">
 
-      {/* LOGO */}
       <div className="mb-8 p-2.5 bg-blue-100 rounded-xl text-[#0052cc] shadow-sm">
         <Truck size={24} strokeWidth={2.5} />
       </div>
 
-      {/* NAVIGATIE */}
       <nav className="flex-1 w-full flex flex-col items-center">
 
-        {/* Buton ORDER ENTRY */}
         <button
           onClick={() => onNavigate('ORDER_ENTRY')}
           className={getButtonClass('ORDER_ENTRY')}
@@ -40,7 +35,7 @@ export function Sidebar({ activePage, onNavigate }: SidebarProps) {
         <button
           onClick={() => onNavigate('DispatchBoard')}
           className={getButtonClass('DispatchBoard')}
-          title="DispatchBoard Board"
+          title="Dispatch Board"
         >
           <Calendar size={22} strokeWidth={2.5} />
         </button>
@@ -55,7 +50,6 @@ export function Sidebar({ activePage, onNavigate }: SidebarProps) {
 
       </nav>
 
-      {/* BOTTOM ACTION */}
       <div className="mt-auto flex flex-col gap-4 items-center mb-2">
         <button className="text-[#6B778C] hover:text-[#172b4d] transition-colors">
           <Settings size={24} />

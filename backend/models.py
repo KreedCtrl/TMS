@@ -88,6 +88,7 @@ class Order(Base):
     bill_to = Column(String)
     revision = Column(Integer, default=1)
     general_meta = Column(String, nullable=True)
+    extra_charges = Column(String, nullable=True)
     
     truck = Column(String, nullable=True)
     trailer = Column(String, nullable=True)
@@ -125,6 +126,8 @@ class Stop(Base):
     
     notes = Column(String, nullable=True)
     extra_json = Column(String, nullable=True)
+    actual_in = Column(String, nullable=True)
+    actual_out = Column(String, nullable=True)
 
     order = relationship("Order", back_populates="stops")
 

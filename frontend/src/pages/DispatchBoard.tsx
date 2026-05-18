@@ -1,5 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
-import { api } from '../services/api';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { api, parseApiError } from '../services/api';
+import { ActiveDispatchModal, type PowerUnitForDispatch } from '../components/modals/ActiveDispatchModal';
+import { UnitHistoryModal } from '../components/modals/UnitHistoryModal';
 
 interface DispatchBoardProps {
     onOpenOrder?: (orderId: number) => void;
@@ -29,11 +31,13 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
         trucks: [], trailers: [], drivers: [], dispatchers: []
     });
     const [loading, setLoading] = useState(true);
+    const [isDispatchModalOpen, setIsDispatchModalOpen] = useState(false);
+    const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
 
     const loadBoardData = useCallback(async () => {
         try {
             const [ordersData, puData, trucksData, trailersData, driversData, dispatchersData] = await Promise.all([
-                api.getResourceList('orders'),
+                api.getOrders(),
                 api.getResourceList('power_units'),
                 api.getResourceList('trucks'),
                 api.getResourceList('trailers'),
@@ -50,7 +54,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
                 dispatchers: dispatchersData || []
             });
         } catch (err) {
-            console.error("Eroare la încărcarea datelor pe board:", err);
+            console.error('Failed to load dispatch board data:', err);
         } finally {
             setLoading(false);
         }
@@ -67,7 +71,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             setSelectedOrderId(null);
             await loadBoardData();
         } catch (err: any) {
-            alert(`Eroare la asignare: ${err.message}`);
+            alert(`Assign failed: ${parseApiError(err)}`);
         }
     };
 
@@ -78,7 +82,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             setSelectedOrderId(null);
             await loadBoardData();
         } catch (err: any) {
-            alert(`Eroare la dezasignare: ${err.message}`);
+            alert(`Unassign failed: ${parseApiError(err)}`);
         }
     };
 
@@ -123,6 +127,25 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             const dateTimeB = `${b.stops?.[0]?.dateFrom || ''} ${b.stops?.[0]?.timeFrom || ''}`.trim();
             return dateTimeA.localeCompare(dateTimeB);
         });
+
+    const selectedPowerUnit: PowerUnitForDispatch | null = useMemo(() => {
+        if (!selectedUnitId) return null;
+        const unit = powerUnits.find((u) => u.id === selectedUnitId);
+        if (!unit) return null;
+        const trk = deps.trucks.find((t: any) => t.id === unit.truck_id);
+        const trl = deps.trailers.find((t: any) => t.id === unit.trailer_id);
+        const drv1 = deps.drivers.find((d: any) => d.id === unit.driver_id);
+        const drv2 = deps.drivers.find((d: any) => d.id === unit.driver2_id);
+        const truckNum = trk ? trk.unit_number || trk.unitNumber : unit.name;
+        return {
+            id: unit.id,
+            name: unit.name,
+            truck: truckNum,
+            trailer: trl ? trl.unit_number || trl.unitNumber : undefined,
+            driver1: drv1?.name,
+            driver2: drv2?.name,
+        };
+    }, [selectedUnitId, powerUnits, deps]);
 
     const inputClass = "px-2 py-0 text-[10px] border border-gray-300 rounded h-6 focus:outline-none focus:border-blue-500 placeholder-gray-400 w-24";
     const btnClass = "px-3 py-0 text-[10px] font-bold rounded transition-colors h-6 flex items-center justify-center";
@@ -224,9 +247,21 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
                     <div className="flex items-center gap-3">
                         <h2 className="text-xs font-bold text-gray-800 uppercase tracking-wider">Power Units Fleet</h2>
                         <div className="flex items-center gap-2 border-l border-gray-300 pl-3">
-                            <button disabled={!selectedUnitId} className={`${btnClass} bg-slate-600 text-white hover:bg-slate-700 disabled:opacity-50`}>View History</button>
+                            <button
+                                disabled={!selectedUnitId}
+                                onClick={() => setIsHistoryModalOpen(true)}
+                                className={`${btnClass} bg-slate-600 text-white hover:bg-slate-700 disabled:opacity-50`}
+                            >
+                                View History
+                            </button>
                             <button disabled={!selectedUnitId} className={`${btnClass} bg-blue-500 text-white hover:bg-blue-600 disabled:opacity-50`}>Preassigned Orders</button>
-                            <button disabled={!selectedUnitId} className={`${btnClass} bg-green-500 text-white hover:bg-green-600 disabled:opacity-50`}>Dispatch</button>
+                            <button
+                                disabled={!selectedUnitId}
+                                onClick={() => setIsDispatchModalOpen(true)}
+                                className={`${btnClass} bg-green-500 text-white hover:bg-green-600 disabled:opacity-50`}
+                            >
+                                Dispatch
+                            </button>
                         </div>
                     </div>
                     <div className="flex gap-1.5">
@@ -320,6 +355,21 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
                     </table>
                 </div>
             </div>
+
+            <ActiveDispatchModal
+                isOpen={isDispatchModalOpen}
+                onClose={() => setIsDispatchModalOpen(false)}
+                powerUnit={selectedPowerUnit}
+                orders={orders}
+                onRefresh={loadBoardData}
+            />
+
+            <UnitHistoryModal
+                isOpen={isHistoryModalOpen}
+                onClose={() => setIsHistoryModalOpen(false)}
+                truckUnitNumber={selectedPowerUnit?.truck ?? ''}
+                orders={orders}
+            />
         </div>
     );
 }
