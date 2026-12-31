@@ -1,16 +1,22 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
 
 from app import models, schemas
 from app.core.database import get_db
 from app.core.datetime_utils import normalize_datetime_str, parse_tms_datetime
 from app.services.audit import log_order_event
+from app.services.order_rules import ensure_no_other_active_trip, ensure_schedule_is_free, schedule_window
 
 router = APIRouter(tags=["Dispatch & Execution"])
 
 
 @router.put("/orders/{order_id}/assign/{pu_id}", response_model=schemas.Order)
-def assign_order_to_power_unit(order_id: int, pu_id: int, db: Session = Depends(get_db)):
+def assign_order_to_power_unit(
+    order_id: int,
+    pu_id: int,
+    force: bool = Query(default=False),
+    db: Session = Depends(get_db),
+):
     db_order = (
         db.query(models.Order)
         .options(joinedload(models.Order.stops))
@@ -42,8 +48,14 @@ def assign_order_to_power_unit(order_id: int, pu_id: int, db: Session = Depends(
     driver2 = db.query(models.DbDriver).filter(models.DbDriver.id == db_pu.driver2_id).first() if db_pu.driver2_id else None
 
     has_started = any(s.actual_in or s.actual_out for s in db_order.stops)
+    truck_number = truck.unit_number if truck else db_pu.name
+    if has_started:
+        ensure_no_other_active_trip(db, truck_number, db_order.id)
+    if not force:
+        ensure_schedule_is_free(db, truck_number, schedule_window(db_order.stops), db_order.id)
+
     db_order.status = "IN PROGRESS" if has_started else "PREASSIGNED"
-    db_order.truck = truck.unit_number if truck else db_pu.name
+    db_order.truck = truck_number
     db_order.trailer = trailer.unit_number if trailer else None
     db_order.driver1 = driver1.name if driver1 else None
     db_order.driver2 = driver2.name if driver2 else None
@@ -81,6 +93,7 @@ def dispatch_order(order_id: int, db: Session = Depends(get_db)):
     if db_order.status in {"VOID", "DELIVERED"}:
         raise HTTPException(status_code=422, detail=f"Nu se poate dispeceriza o comandă cu status {db_order.status}.")
 
+    ensure_no_other_active_trip(db, db_order.truck, db_order.id)
     db_order.status = "IN PROGRESS"
     log_order_event(
         db,
@@ -214,6 +227,9 @@ def update_stop_actuals(stop_id: int, payload: schemas.StopActualsUpdate, db: Se
                 detail=f"Nu puteți șterge Actual Out la Stop #{db_stop.sequence} deoarece Stop #{next_stop.sequence} are deja timpi înregistrați.",
             )
 
+    if (new_in or new_out) and not db_order.truck:
+        raise HTTPException(status_code=422, detail="Alocați un camion înainte de a înregistra timpii reali.")
+
     db_stop.actual_in = new_in
     db_stop.actual_out = new_out
 
@@ -235,6 +251,15 @@ def update_stop_actuals(stop_id: int, payload: schemas.StopActualsUpdate, db: Se
             db_order.status = "PREASSIGNED" if db_order.truck else "AVAILABLE"
             if db_order.invoice_status == "PENDING":
                 db_order.invoice_status = "UNBILLABLE"
+
+    if prev_status == "DELIVERED" and db_order.status != "DELIVERED" and db_order.invoice_status != "UNBILLABLE":
+        raise HTTPException(
+            status_code=422,
+            detail=f"Livrarea nu poate fi anulată: comanda are statusul de facturare {db_order.invoice_status}.",
+        )
+    if db_order.status == "IN PROGRESS" and prev_status != "IN PROGRESS":
+        with db.no_autoflush:
+            ensure_no_other_active_trip(db, db_order.truck, db_order.id)
 
     log_order_event(
         db,

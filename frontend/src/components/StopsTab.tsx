@@ -76,7 +76,7 @@ function recalculateRouteKm(items: StopItem[]): StopItem[] {
         return {
             ...stop,
             sequence: idx + 1,
-            miles: computed > 0 ? computed : stop.miles,
+            miles: computed,
         };
     });
 }
@@ -112,10 +112,18 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
         updateStopPatch({ [field]: value });
     };
 
-    const handlePostalBlur = async () => {
+    // Coordonatele aparțin adresei vechi, deci se golesc odată cu țara sau codul poștal.
+    const changeAddressKey = (patch: Partial<StopItem>) =>
+        updateStopPatch({ ...patch, latitude: null, longitude: null }, true);
+
+    const handleCountryChange = (country: string) => {
+        changeAddressKey({ country });
+        resolvePostalCode(country);
+    };
+
+    const resolvePostalCode = async (country = (currentStop?.country || 'RO').trim().toUpperCase()) => {
         if (!currentStop || !isEditing) return;
         const zip = (currentStop.zip || '').trim();
-        const country = (currentStop.country || 'RO').trim().toUpperCase();
         if (!zip) return;
 
         try {
@@ -125,8 +133,8 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                     {
                         country,
                         city: res.city || currentStop.city,
-                        latitude: res.latitude ?? currentStop.latitude,
-                        longitude: res.longitude ?? currentStop.longitude,
+                        latitude: res.latitude ?? null,
+                        longitude: res.longitude ?? null,
                     },
                     true
                 );
@@ -491,7 +499,7 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                                 <select
                                     disabled={!isEditing}
                                     value={currentStop.country || 'RO'}
-                                    onChange={(e) => updateField('country', e.target.value)}
+                                    onChange={(e) => handleCountryChange(e.target.value)}
                                     aria-label="Country"
                                     className={`${inputClass} w-20 font-mono text-center px-1`}
                                 >
@@ -507,9 +515,9 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                                     placeholder="Postal Code *"
                                     aria-label="Postal Code"
                                     value={currentStop.zip}
-                                    onChange={(e) => updateField('zip', e.target.value)}
-                                    onBlur={handlePostalBlur}
-                                    onKeyDown={(e) => e.key === 'Enter' && handlePostalBlur()}
+                                    onChange={(e) => changeAddressKey({ zip: e.target.value })}
+                                    onBlur={() => currentStop.latitude == null && resolvePostalCode()}
+                                    onKeyDown={(e) => e.key === 'Enter' && resolvePostalCode()}
                                     className={`${inputClass} w-32 font-mono`}
                                 />
                                 <input

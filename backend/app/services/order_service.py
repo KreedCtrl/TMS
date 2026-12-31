@@ -68,6 +68,7 @@ def normalize_and_validate_stops(stops: List[schemas.StopCreate]) -> List[schema
     normalized: List[schemas.StopCreate] = []
     prev_lat: Optional[float] = None
     prev_lng: Optional[float] = None
+    prev_start = None
 
     for idx, stop in enumerate(stops, start=1):
         stype = _canonical_stop_type(stop.stopType)
@@ -83,14 +84,21 @@ def normalize_and_validate_stops(stops: List[schemas.StopCreate]) -> List[schema
         if time_till and not date_till:
             date_till = date_from
 
+        dt_from = parse_tms_datetime(date_from, time_from)
+        dt_till = parse_tms_datetime(date_till, time_till or "23:59") if date_till else dt_from
         if date_till:
-            dt_from = parse_tms_datetime(date_from, time_from)
-            dt_till = parse_tms_datetime(date_till, time_till or "23:59")
             if dt_from and dt_till and dt_till < dt_from:
                 raise HTTPException(
                     status_code=422,
                     detail=f"{label}: Data/Ora 'Till' ({date_till} {time_till or ''}) nu poate fi înainte de 'From' ({date_from} {time_from}).",
                 )
+
+        if prev_start and dt_till and dt_till < prev_start:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{label}: programarea se încheie înainte să înceapă Stop #{idx - 1}.",
+            )
+        prev_start = dt_from
 
         country = (stop.country or "RO").strip().upper()
         zip_code = (stop.zipCode or "").strip()
@@ -113,12 +121,8 @@ def normalize_and_validate_stops(stops: List[schemas.StopCreate]) -> List[schema
                 detail=f"{label}: Orașul (City) este obligatoriu dacă codul poștal '{country}-{zip_code}' nu este în nomenclator.",
             )
 
-        # Auto-calculate road distance in km from previous stop
-        dist_km = float(stop.distanceKm or 0.0)
-        if idx == 1:
-            dist_km = 0.0
-        elif dist_km <= 0.0 and prev_lat is not None and lat is not None:
-            dist_km = approx_road_km(prev_lat, prev_lng, lat, lng)
+        # Always derived from coordinates; 0 means the distance is unknown
+        dist_km = 0.0 if idx == 1 else approx_road_km(prev_lat, prev_lng, lat, lng)
 
         data = stop.model_dump()
         data["sequence"] = idx
@@ -185,6 +189,19 @@ def _track_frequent_facility(db: Session, stop: schemas.StopCreate) -> None:
         )
 
 
+def _drop_stale_coordinates(stop: schemas.StopCreate, saved: Optional[models.Stop]) -> schemas.StopCreate:
+    """Coordinates sent back unchanged for a new postal code belong to the old address."""
+    if saved is None:
+        return stop
+    same_place = (saved.country or "").upper() == (stop.country or "").strip().upper() and (
+        saved.zip_code or ""
+    ) == (stop.zipCode or "").strip()
+    same_coordinates = saved.latitude == stop.latitude and saved.longitude == stop.longitude
+    if same_place or not same_coordinates:
+        return stop
+    return stop.model_copy(update={"latitude": None, "longitude": None})
+
+
 def sync_order_stops_in_place(
     db: Session,
     db_order: models.Order,
@@ -195,14 +212,15 @@ def sync_order_stops_in_place(
     Synchronize order stops IN-PLACE by stop.id so existing actual_in / actual_out,
     coordinates, and stop primary keys are preserved across order edits.
     """
-    normalized_stops = normalize_and_validate_stops(stops_payload)
-
     existing_stops = (
         db.query(models.Stop)
         .filter(models.Stop.order_id == db_order.id)
         .all()
     )
     existing_by_id = {s.id: s for s in existing_stops}
+    normalized_stops = normalize_and_validate_stops(
+        [_drop_stale_coordinates(s, existing_by_id.get(s.id)) for s in stops_payload]
+    )
     kept_ids: set[int] = set()
 
     for stop in normalized_stops:

@@ -36,6 +36,26 @@ export function parseApiError(err: unknown): string {
     return String(err);
 }
 
+export class ApiError extends Error {
+    code?: string;
+
+    constructor(message: string, code?: string) {
+        super(message);
+        this.code = code;
+    }
+}
+
+/** Cere confirmare la suprapunerea orelor. Întoarce null dacă dispecerul renunță. */
+export async function confirmOverlap<T>(send: (force: boolean) => Promise<T>): Promise<T | null> {
+    try {
+        return await send(false);
+    } catch (err) {
+        if (!(err instanceof ApiError) || err.code !== 'SCHEDULE_OVERLAP') throw err;
+        if (!window.confirm(`${err.message}\n\nAlocați totuși camionul?`)) return null;
+        return send(true);
+    }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const response = await fetch(`${API_URL}${path}`, init);
 
@@ -46,9 +66,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
             typeof detail === 'string'
                 ? detail
                 : Array.isArray(detail)
-                  ? detail.map((e: { msg?: string }) => e.msg || String(e)).join('; ')
+                  ? detail
+                        .map((e: { msg?: string; loc?: unknown[] }) =>
+                            [e.loc?.[e.loc.length - 1], e.msg].filter(Boolean).join(': ')
+                        )
+                        .join('; ')
                   : detail?.message || `Request failed: ${response.status}`;
-        throw new Error(message);
+        throw new ApiError(message, detail?.code);
     }
 
     return response.json();
@@ -92,16 +116,16 @@ export const api = {
 
     getOrderLogs: (orderId: number) => request<OrderLogItem[]>(`/orders/${orderId}/logs`),
 
-    createOrder: async (payload: any) => {
-        return request<any>('/orders/', {
+    createOrder: async (payload: any, force = false) => {
+        return request<any>(`/orders/${force ? '?force=true' : ''}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
         });
     },
 
-    updateOrder: async (orderId: number, payload: any) => {
-        return request<any>(`/orders/${orderId}`, {
+    updateOrder: async (orderId: number, payload: any, force = false) => {
+        return request<any>(`/orders/${orderId}${force ? '?force=true' : ''}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
@@ -134,8 +158,8 @@ export const api = {
         });
     },
 
-    assignOrderToUnit: (orderId: number, puId: number) => {
-        return request<any>(`/orders/${orderId}/assign/${puId}`, { method: 'PUT' });
+    assignOrderToUnit: (orderId: number, puId: number, force = false) => {
+        return request<any>(`/orders/${orderId}/assign/${puId}${force ? '?force=true' : ''}`, { method: 'PUT' });
     },
 
     dispatchOrder: (orderId: number) => {

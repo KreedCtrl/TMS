@@ -248,7 +248,7 @@ class OrderBase(BaseModel):
     tempType: Optional[str] = Field(default="C", validation_alias=AliasChoices("temp_type", "tempType"))
     tempMin: Optional[float] = Field(default=None, validation_alias=AliasChoices("temp_min", "tempMin"))
     tempMax: Optional[float] = Field(default=None, validation_alias=AliasChoices("temp_max", "tempMax"))
-    precool: Optional[float] = 0.0
+    precool: Optional[float] = None
     equipmentRequired: Optional[str] = Field(
         default=None,
         validation_alias=AliasChoices("equipment_required", "equipmentRequired"),
@@ -280,6 +280,14 @@ class OrderBase(BaseModel):
 
 
 class OrderCreate(OrderBase):
+    # Limitele se aplică doar la scriere, ca datele vechi să poată fi citite.
+    weight: Optional[float] = Field(default=0.0, ge=0)
+    pallets: Optional[int] = Field(default=0, ge=0)
+    ldm: Optional[float] = Field(default=0.0, ge=0, le=13.6)
+    cases: Optional[int] = Field(default=0, ge=0)
+    rate: float = Field(default=0.0, ge=0)
+    rateUnits: float = Field(default=1.0, ge=0, validation_alias=AliasChoices("rate_units", "rateUnits"))
+
     stops: List[StopCreate]
     generalMeta: Optional[dict[str, Any]] = Field(
         default=None,

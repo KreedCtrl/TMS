@@ -2,6 +2,7 @@ import {
     Plus, X, Thermometer, Box, AlertTriangle,
     ShieldAlert, Truck, Search,
 } from 'lucide-react';
+import { MAX_LDM, isTemperatureControlled, parseOptionalNumber } from '../utils/cargoRules';
 
 export type GeneralRefRow = { id: number; type: string; value: string; units: string };
 export type GeneralNoteRow = { id: number; type: string; text: string };
@@ -40,16 +41,7 @@ export function GeneralTab({
     const addTableBtn =
         'flex items-center gap-1 px-2.5 py-1 bg-white border border-gray-300 rounded text-[11px] font-bold text-blue-600 hover:bg-blue-50 transition-all disabled:opacity-45';
 
-    const ft = String(data?.freightType || '').trim().toLowerCase();
-    const eq = String(data?.equipmentRequired || '').trim().toLowerCase();
-    const tempControlled =
-        eq === 'r' ||
-        eq.includes('reefer') ||
-        eq.includes('frigo') ||
-        ft.includes('reefer') ||
-        ft.includes('refriger') ||
-        ft.includes('frozen') ||
-        ft === 'produce';
+    const tempControlled = isTemperatureControlled(data?.equipmentRequired, data?.freightType);
 
     const addRef = () =>
         setGeneralRefs([...generalRefs, { id: Date.now() + Math.random(), type: 'CMR #', value: '', units: '' }]);
@@ -99,6 +91,7 @@ export function GeneralTab({
                             <input
                                 type="number"
                                 className={inputClass}
+                                min="0"
                                 value={data.weight}
                                 onChange={(e) => updateData('weight', parseFloat(e.target.value) || 0)}
                                 disabled={!isEditing}
@@ -109,6 +102,7 @@ export function GeneralTab({
                             <input
                                 type="number"
                                 className={inputClass}
+                                min="0"
                                 value={data.pallets}
                                 onChange={(e) => updateData('pallets', parseInt(e.target.value, 10) || 0)}
                                 disabled={!isEditing}
@@ -120,6 +114,8 @@ export function GeneralTab({
                                 type="number"
                                 step="0.1"
                                 className={inputClass}
+                                min="0"
+                                max={MAX_LDM}
                                 value={data.ldm ?? 0}
                                 onChange={(e) => updateData('ldm', parseFloat(e.target.value) || 0)}
                                 disabled={!isEditing}
@@ -130,6 +126,7 @@ export function GeneralTab({
                             <input
                                 type="number"
                                 className={inputClass}
+                                min="0"
                                 value={data.cases}
                                 onChange={(e) => updateData('cases', parseInt(e.target.value, 10) || 0)}
                                 disabled={!isEditing}
@@ -295,7 +292,7 @@ export function GeneralTab({
                                     className={inputClass}
                                     placeholder="+2"
                                     value={data.tempMin ?? ''}
-                                    onChange={(e) => updateData('tempMin', parseFloat(e.target.value) || 0)}
+                                    onChange={(e) => updateData('tempMin', parseOptionalNumber(e.target.value))}
                                     disabled={!isEditing || !tempControlled}
                                 />
                             </div>
@@ -306,7 +303,7 @@ export function GeneralTab({
                                     className={inputClass}
                                     placeholder="+6"
                                     value={data.tempMax ?? ''}
-                                    onChange={(e) => updateData('tempMax', parseFloat(e.target.value) || 0)}
+                                    onChange={(e) => updateData('tempMax', parseOptionalNumber(e.target.value))}
                                     disabled={!isEditing || !tempControlled}
                                 />
                             </div>
@@ -317,7 +314,7 @@ export function GeneralTab({
                                     className={inputClass}
                                     placeholder="+4"
                                     value={data.precool ?? ''}
-                                    onChange={(e) => updateData('precool', parseFloat(e.target.value) || 0)}
+                                    onChange={(e) => updateData('precool', parseOptionalNumber(e.target.value))}
                                     disabled={!isEditing || !tempControlled}
                                 />
                             </div>

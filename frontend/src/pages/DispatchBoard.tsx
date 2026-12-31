@@ -8,7 +8,7 @@ import {
     Navigation,
     RotateCcw,
 } from 'lucide-react';
-import { api, parseApiError } from '../services/api';
+import { api, confirmOverlap, parseApiError } from '../services/api';
 import { ActiveDispatchModal, type PowerUnitForDispatch } from '../components/modals/ActiveDispatchModal';
 import { UnitHistoryModal } from '../components/modals/UnitHistoryModal';
 import { PreassignedOrdersModal } from '../components/modals/PreassignedOrdersModal';
@@ -171,7 +171,10 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             if (!ok) return;
         }
         try {
-            await api.assignOrderToUnit(selectedOrder.id, selectedPowerUnit.id);
+            const assigned = await confirmOverlap((force) =>
+                api.assignOrderToUnit(selectedOrder.id, selectedPowerUnit.id, force)
+            );
+            if (!assigned) return;
             setSelectedOrderId(null);
             await loadBoardData();
         } catch (err: unknown) {

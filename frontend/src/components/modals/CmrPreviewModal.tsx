@@ -1,6 +1,7 @@
 import { Printer } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import type { StopItem } from '../StopsTab';
+import { isTemperatureControlled } from '../../utils/cargoRules';
 
 interface CmrPreviewModalProps {
     isOpen: boolean;
@@ -14,6 +15,9 @@ export function CmrPreviewModal({ isOpen, onClose, order, stops }: CmrPreviewMod
 
     const firstStop = stops[0];
     const lastStop = stops[stops.length - 1];
+    const showTemperature =
+        isTemperatureControlled(order.equipmentRequired, order.freightType) &&
+        (order.tempMin != null || order.tempMax != null);
     const totalKm = stops.reduce((s, st) => s + (Number(st.miles) || 0), 0).toFixed(1);
 
     return (
@@ -147,8 +151,10 @@ export function CmrPreviewModal({ isOpen, onClose, order, stops }: CmrPreviewMod
                             </div>
                             <div>
                                 Equipment: {order.equipmentRequired || 'Standard'}
-                                {order.tempMin != null || order.tempMax != null
-                                    ? ` | Controlled Temperature: ${order.tempMin ?? ''}°C to ${order.tempMax ?? ''}°C (Precool ${order.precool ?? ''}°C)`
+                                {showTemperature
+                                    ? ` | Controlled Temperature: ${order.tempMin ?? '—'}°C to ${order.tempMax ?? '—'}°C${
+                                          order.precool != null ? ` (Precool ${order.precool}°C)` : ''
+                                      }`
                                     : ''}
                             </div>
                         </div>

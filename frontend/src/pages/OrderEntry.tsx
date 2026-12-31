@@ -12,13 +12,14 @@ import {
 import { HistoryTab } from '../components/HistoryTab';
 import { OrderToolbar } from '../components/OrderToolbar';
 import { OrderHeader } from '../components/OrderHeader';
-import { api, parseApiError, type OrderLogItem } from '../services/api';
+import { api, confirmOverlap, parseApiError, type OrderLogItem } from '../services/api';
 import { FreightSelectModal } from '../components/modals/FreightSelectModal';
 import { EquipmentSelectModal } from '../components/modals/EquipmentSelectModal';
 import { CustomerSelectModal } from '../components/modals/CustomerSelectModal';
 import { DispatcherSelectModal } from '../components/modals/DispatcherSelectModal';
 import { OrderSearchListModal, type SearchOrderRow } from '../components/modals/OrderSearchListModal';
 import { ProblemsModal, type OrderProblemItem } from '../components/modals/ProblemsModal';
+import { MAX_LDM, isTemperatureControlled } from '../utils/cargoRules';
 import { CmrPreviewModal } from '../components/modals/CmrPreviewModal';
 import {
     formatIsoToTms,
@@ -51,9 +52,9 @@ const emptyOrder = {
     cases: 0,
     isHazmat: false,
     tempType: 'C',
-    tempMin: 0,
-    tempMax: 0,
-    precool: 0,
+    tempMin: null as number | null,
+    tempMax: null as number | null,
+    precool: null as number | null,
     isHighValue: false,
     isHold: false,
     holdBy: '',
@@ -243,6 +244,9 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
             ...headerData,
             currency: 'EUR',
             tempType: 'C',
+            ...(isTemperatureControlled(headerData.equipmentRequired, headerData.freightType)
+                ? {}
+                : { tempMin: null, tempMax: null, precool: null }),
             addedBy: headerData.addedBy || 'Admin',
             addedAt: mode === 'CREATE' ? new Date().toISOString() : undefined,
             orderNumber: headerData.orderNumber || 'NEW',
@@ -319,6 +323,25 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
             return false;
         }
 
+        const amounts: [string, number][] = [
+            ['Weight', Number(headerData.weight)],
+            ['EUR Pallets', Number(headerData.pallets)],
+            ['LDM', Number(headerData.ldm)],
+            ['Colli', Number(headerData.cases)],
+            ['Rate', Number(headerData.rate)],
+            ['Units', Number(headerData.rateUnits)],
+        ];
+        const negative = amounts.find(([, value]) => value < 0);
+        if (negative) {
+            alert(`Eroare: '${negative[0]}' nu poate fi negativ.`);
+            return false;
+        }
+        if (Number(headerData.ldm) > MAX_LDM) {
+            alert(`Eroare: LDM nu poate depăși ${MAX_LDM} m (o semiremorcă standard).`);
+            return false;
+        }
+
+        let previousStart: Date | null = null;
         for (let i = 0; i < stops.length; i++) {
             const s = stops[i];
             const label = `Stop #${i + 1} (${s.type})`;
@@ -365,6 +388,19 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
                     return false;
                 }
             }
+
+            const start = parseTmsDateTime(normDateFrom, normTimeFrom);
+            const end = s.dateTill?.trim() || s.timeTill?.trim()
+                ? parseTmsDateTime(
+                      processDateShortcut(s.dateTill?.trim() ? s.dateTill : normDateFrom),
+                      processTimeShortcut(s.timeTill?.trim() ? s.timeTill : '23:59')
+                  )
+                : start;
+            if (previousStart && end && end < previousStart) {
+                alert(`Eroare: Programarea la ${label} se încheie înainte să înceapă Stop #${i}.`);
+                return false;
+            }
+            previousStart = start;
         }
         return true;
     };
@@ -408,9 +444,9 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
             isHazmat: order.isHazmat ?? order.is_hazmat ?? false,
             isHighValue: order.isHighValue ?? order.is_high_value ?? false,
             tempType: 'C',
-            tempMin: order.tempMin ?? order.temp_min ?? 0,
-            tempMax: order.tempMax ?? order.temp_max ?? 0,
-            precool: order.precool ?? 0,
+            tempMin: order.tempMin ?? order.temp_min ?? null,
+            tempMax: order.tempMax ?? order.temp_max ?? null,
+            precool: order.precool ?? null,
             equipmentRequired: order.equipmentRequired ?? order.equipment_required ?? '',
             currency: order.currency ?? 'EUR',
             rateMethod: order.rateMethod ?? order.rate_method ?? 'Flat Rate',
@@ -519,10 +555,13 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
 
         try {
             if (mode === 'EDIT' && headerData.id) {
-                await api.updateOrder(headerData.id, payload);
+                const orderId = headerData.id;
+                const saved = await confirmOverlap((force) => api.updateOrder(orderId, payload, force));
+                if (!saved) return;
                 await loadOrderById(headerData.id);
             } else {
-                const newOrder = await api.createOrder(payload);
+                const newOrder = await confirmOverlap((force) => api.createOrder(payload, force));
+                if (!newOrder) return;
                 await loadOrderById(newOrder.id);
             }
             setMode('VIEW');

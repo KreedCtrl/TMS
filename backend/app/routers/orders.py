@@ -8,6 +8,13 @@ from sqlalchemy.orm import Session, joinedload
 from app import models, schemas
 from app.core.database import get_db
 from app.services.audit import log_order_event
+from app.services.order_rules import (
+    ensure_no_other_active_trip,
+    ensure_schedule_is_free,
+    schedule_window,
+    validate_invoice_status,
+    validate_status,
+)
 from app.services.order_service import (
     generate_next_order_number,
     normalize_and_validate_stops,
@@ -98,7 +105,7 @@ def get_order_logs(order_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/orders/", response_model=schemas.Order)
-def create_order(order: schemas.OrderCreate, db: Session = Depends(get_db)):
+def create_order(order: schemas.OrderCreate, force: bool = Query(default=False), db: Session = Depends(get_db)):
     normalized_stops = normalize_and_validate_stops(order.stops)
     actor = (order.addedBy or "Admin").strip() or "Admin"
     is_hold, hold_reason, hold_by = validate_hold_rules(order.isHold, order.holdReason, order.holdBy, actor)
@@ -117,11 +124,17 @@ def create_order(order: schemas.OrderCreate, db: Session = Depends(get_db)):
         trailer = order.trailer or None
         driver1 = order.driver1 or None
         driver2 = order.driver2 or None
-        if is_hold and (truck or status in {"PREASSIGNED", "IN PROGRESS"}):
+        if is_hold and truck:
             raise HTTPException(
                 status_code=422,
                 detail="O comandă aflată pe ON HOLD nu poate fi creată direct cu camion alocat sau în cursă.",
             )
+
+    invoice_status = (order.invoiceStatus or "UNBILLABLE").strip().upper()
+    validate_status(status, truck)
+    validate_invoice_status(invoice_status, status)
+    if not force:
+        ensure_schedule_is_free(db, truck, schedule_window(normalized_stops), None)
 
     db_order = models.Order(
         order_number=final_order_number,
@@ -133,7 +146,7 @@ def create_order(order: schemas.OrderCreate, db: Session = Depends(get_db)):
         driver1=driver1,
         driver2=driver2,
         status=status,
-        invoice_status=(order.invoiceStatus or "UNBILLABLE").strip().upper(),
+        invoice_status=invoice_status,
         added_by=actor,
         freight_type=order.freightType,
         weight=order.weight or 0.0,
@@ -194,7 +207,12 @@ def create_order(order: schemas.OrderCreate, db: Session = Depends(get_db)):
 
 
 @router.put("/orders/{order_id}", response_model=schemas.Order)
-def update_order(order_id: int, order: schemas.OrderCreate, db: Session = Depends(get_db)):
+def update_order(
+    order_id: int,
+    order: schemas.OrderCreate,
+    force: bool = Query(default=False),
+    db: Session = Depends(get_db),
+):
     db_order = (
         db.query(models.Order)
         .options(joinedload(models.Order.stops))
@@ -277,6 +295,14 @@ def update_order(order_id: int, order: schemas.OrderCreate, db: Session = Depend
                 status_code=422,
                 detail="Nu puteți aloca un camion unei comenzi aflate pe ON HOLD.",
             )
+
+    validate_status(new_status, final_truck, old_status, has_executed_stops)
+    validate_invoice_status(final_inv_status, new_status)
+    if final_truck and final_truck != db_order.truck:
+        if new_status == "IN PROGRESS":
+            ensure_no_other_active_trip(db, final_truck, db_order.id)
+        if not force:
+            ensure_schedule_is_free(db, final_truck, schedule_window(order.stops), db_order.id)
 
     db_order.ref_number = order.refNumber.strip()
     db_order.customer = order.customer.strip()

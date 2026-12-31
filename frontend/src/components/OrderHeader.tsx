@@ -38,6 +38,9 @@ export function OrderHeader({
 }: OrderHeaderProps) {
     const isEditing = mode === 'EDIT' || mode === 'CREATE';
     const isSearchMode = mode === 'SEARCH';
+    // Se facturează doar comenzile livrate; o valoare veche greșită poate fi încă readusă la UNBILLABLE.
+    const canEditInvoice =
+        mode === 'EDIT' && (data?.status === 'DELIVERED' || (data?.invoiceStatus || 'UNBILLABLE') !== 'UNBILLABLE');
 
     const labelClass = 'block text-[11px] text-[#5e6c84] font-bold uppercase tracking-wider mb-1';
     const baseInput =
@@ -257,7 +260,7 @@ export function OrderHeader({
                     </div>
                     <div>
                         <label className={labelClass}>Invoice Status</label>
-                        {isSearchMode || mode === 'EDIT' ? (
+                        {isSearchMode || canEditInvoice ? (
                             <select
                                 className={inputClass}
                                 value={data?.invoiceStatus || ''}

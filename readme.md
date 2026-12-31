@@ -54,3 +54,14 @@ Oprire servicii locale:
    ```
    * **Frontend Dev:** `http://localhost:5173`
    * **Swagger Docs:** `http://127.0.0.1:8000/docs`
+
+---
+
+## Teste backend
+
+```powershell
+cd backend
+pip install fastapi "uvicorn[standard]" sqlalchemy pydantic python-dotenv pytest httpx
+python -m pytest
+```
+Testele folosesc o bază de date temporară și nu ating `tms.db`.
