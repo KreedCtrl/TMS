@@ -1,22 +1,44 @@
 import { useState } from 'react';
 import { RefreshCw, Unlink, Link } from 'lucide-react';
-import { AssetSelectModal } from './modals/AssetSelectModal';
+import { AssetSelectModal, type FleetSelection } from './modals/AssetSelectModal';
 
-export function OperationsTab({ mode, data, stops, updateData }: { mode: string; orderId?: number | null; data: any; stops: any[]; updateData: (field: string, val: any) => void; onFleetRefresh?: () => Promise<any> }) {
-    const isEditing = mode !== 'VIEW';
+interface OperationsTabProps {
+    mode: string;
+    data: any;
+    stops: any[];
+    updateData: (field: string, val: any) => void;
+}
+
+export function OperationsTab({ mode, data, stops, updateData }: OperationsTabProps) {
+    const isEditing = mode === 'EDIT' || mode === 'CREATE';
     const [isAssetModalOpen, setAssetModalOpen] = useState(false);
 
     const isAssigned = !!data?.truck || !!data?.driver1;
+    const hasExecutedStops = stops.some((s) => s.actualIn || s.actual_in || s.actualOut || s.actual_out);
 
-    const handleAssetsSelected = (assets: { truck: string, trailer: string, driver1: string, driver2: string }) => {
+    const handleOpenAssign = () => {
+        if (data?.isHold) {
+            alert('Comanda este pe ON HOLD. Ridicați restricția Hold înainte de a aloca o unitate.');
+            return;
+        }
+        setAssetModalOpen(true);
+    };
+
+    const handleAssetsSelected = (assets: FleetSelection) => {
         updateData('truck', assets.truck);
         updateData('trailer', assets.trailer);
         updateData('driver1', assets.driver1);
         updateData('driver2', assets.driver2);
-        updateData('status', 'PREASSIGNED');
+        if (!hasExecutedStops) {
+            updateData('status', 'PREASSIGNED');
+        }
     };
 
     const handleUnassign = () => {
+        if (hasExecutedStops) {
+            alert('Nu puteți dezaloca unitatea deoarece există deja opriri executate (Actual In/Out).');
+            return;
+        }
         updateData('truck', '');
         updateData('trailer', '');
         updateData('driver1', '');
@@ -24,38 +46,47 @@ export function OperationsTab({ mode, data, stops, updateData }: { mode: string;
         updateData('status', 'AVAILABLE');
     };
 
+    const firstStop = stops[0];
+    const firstActIn = firstStop?.actualIn || firstStop?.actual_in || '';
+    const firstActOut = firstStop?.actualOut || firstStop?.actual_out || '';
 
-    const emptyMovementTemplate = stops.length > 0 ? {
-        id: 'empty-movement-template',
-        type: 'EMPTY',
-        movId: 'MOV-DEADHEAD',
-        status: 'Pending',
-        originType: 'Empty',
-        originCity: 'Last Location',
-        destType: 'PU',
-        destCity: `${stops[0].city || ''}, ${stops[0].state || ''}`.replace(/^, | , $/g, '') || 'First Stop',
-        distance: 0,
-        truck: data?.truck || '—',
-        trailer: data?.trailer || '—',
-        driver1: data?.driver1 || '—',
-        driver2: data?.driver2 || '',
-        schedStart: `${stops[0].dateFrom || stops[0].date_from || ''} ${stops[0].timeFrom || stops[0].time_from || ''}`.trim() || '—',
-        schedEnd: '—',
-        actIn: '—',
-        actOut: '—',
-        isStrict: false,
-    } : null;
+    const pickupMovement =
+        isAssigned && firstStop
+            ? {
+                  id: 'pickup-movement',
+                  type: 'EMPTY → PU',
+                  movId: 'MOV-PU-1000',
+                  status: firstActOut ? 'Completed' : firstActIn ? 'Arrived' : 'Pending',
+                  originType: 'From',
+                  originCity: 'Fleet Position',
+                  destType: (firstStop.type || firstStop.stopType || 'PU').toUpperCase(),
+                  destCity: `${firstStop.country || 'RO'}-${firstStop.zip || ''} ${firstStop.city || ''}`.trim() || 'First Stop',
+                  distance: 'Positioning',
+                  truck: data?.truck || '—',
+                  trailer: data?.trailer || '—',
+                  driver1: data?.driver1 || '—',
+                  driver2: data?.driver2 || '',
+                  schedStart:
+                      `${firstStop.dateFrom || firstStop.date_from || ''} ${firstStop.timeFrom || firstStop.time_from || ''}`.trim() || '—',
+                  schedEnd:
+                      `${firstStop.dateTill || firstStop.date_till || ''} ${firstStop.timeTill || firstStop.time_till || ''}`.trim() || '—',
+                  actIn: firstActIn || '—',
+                  actOut: firstActOut || '—',
+              }
+            : null;
 
     const loadedMovements = [];
     for (let i = 1; i < stops.length; i++) {
         const prevStop = stops[i - 1];
         const currentStop = stops[i];
 
-        const originCityStr = `${prevStop.city || ''}, ${prevStop.state || ''}`.replace(/^, | , $/g, '') || '—';
-        const destCityStr = `${currentStop.city || ''}, ${currentStop.state || ''}`.replace(/^, | , $/g, '') || '—';
+        const originCityStr = `${prevStop.country || 'RO'}-${prevStop.zip || ''} ${prevStop.city || ''}`.trim() || '—';
+        const destCityStr = `${currentStop.country || 'RO'}-${currentStop.zip || ''} ${currentStop.city || ''}`.trim() || '—';
 
-        const schedStartStr = `${currentStop.dateFrom || currentStop.date_from || ''} ${currentStop.timeFrom || currentStop.time_from || ''}`.trim() || '—';
-        const schedEndStr = `${currentStop.dateTill || currentStop.date_till || ''} ${currentStop.timeTill || currentStop.time_till || ''}`.trim() || '—';
+        const schedStartStr =
+            `${currentStop.dateFrom || currentStop.date_from || ''} ${currentStop.timeFrom || currentStop.time_from || ''}`.trim() || '—';
+        const schedEndStr =
+            `${currentStop.dateTill || currentStop.date_till || ''} ${currentStop.timeTill || currentStop.time_till || ''}`.trim() || '—';
 
         const actualInStr = currentStop.actualIn || currentStop.actual_in || '';
         const actualOutStr = currentStop.actualOut || currentStop.actual_out || '';
@@ -64,16 +95,19 @@ export function OperationsTab({ mode, data, stops, updateData }: { mode: string;
         if (actualInStr && actualOutStr) rowStatus = 'Completed';
         else if (actualInStr) rowStatus = 'Arrived';
 
+        const stopTypeLabel = (currentStop.type || currentStop.stopType || currentStop.stop_type || 'DEL').toUpperCase();
+        const kmVal = Number(currentStop.miles ?? currentStop.distanceKm ?? currentStop.distance_km ?? 0);
+
         loadedMovements.push({
             id: `loaded-mov-${currentStop.id || i}`,
-            type: (currentStop.stopType || currentStop.stop_type || 'DEL').toUpperCase(),
+            type: stopTypeLabel,
             movId: `MOV-LOAD-${1000 + i}`,
             status: rowStatus,
-            originType: 'From',
+            originType: (prevStop.type || prevStop.stopType || 'PU').toUpperCase(),
             originCity: originCityStr,
-            destType: (currentStop.stopType || currentStop.stop_type || 'DEL').toUpperCase(),
+            destType: stopTypeLabel,
             destCity: destCityStr,
-            distance: 0,
+            distance: kmVal > 0 ? `${kmVal} km` : '—',
             truck: data?.truck || '—',
             trailer: data?.trailer || '—',
             driver1: data?.driver1 || '—',
@@ -82,121 +116,136 @@ export function OperationsTab({ mode, data, stops, updateData }: { mode: string;
             schedEnd: schedEndStr,
             actIn: actualInStr || '—',
             actOut: actualOutStr || '—',
-            isStrict: currentStop.isStrict || false,
         });
     }
 
-    const allMovements = emptyMovementTemplate ? [emptyMovementTemplate, ...loadedMovements] : [];
-    
-    const fieldStandard = "px-2 py-1 text-xs border border-gray-200 rounded bg-gray-50 text-gray-700 min-h-[26px] flex items-center";
-    const readOnlyBox = "bg-gray-50 border border-gray-200 rounded px-3 py-1.5 text-sm font-bold text-gray-700 min-h-[34px] w-full flex items-center shadow-inner";
+    const allMovements = pickupMovement ? [pickupMovement, ...loadedMovements] : loadedMovements;
+
+    const fieldStandard =
+        'px-2.5 py-1 text-xs border border-gray-200 rounded bg-gray-50 text-gray-700 min-h-[28px] flex items-center';
+    const readOnlyBox =
+        'bg-gray-50 border border-gray-200 rounded-md px-3 py-2 text-sm font-bold text-gray-800 min-h-[36px] w-full flex items-center';
 
     return (
-        <div className="p-4 space-y-6">
-            <div className="bg-white border border-gray-200 rounded shadow-sm">
-                <div className="flex justify-between items-center p-3 border-b border-gray-100 bg-gray-50">
+        <div className="p-5 space-y-6 overflow-y-auto h-full">
+            <div className="bg-white border border-gray-300 rounded-lg shadow-sm">
+                <div className="flex justify-between items-center px-4 py-3 border-b border-gray-200 bg-gray-50">
                     <h3 className="text-xs font-bold text-gray-700 uppercase">Assigned Power Unit</h3>
                     {isEditing && (
                         <div className="flex gap-2">
                             {isAssigned ? (
                                 <>
-                                    <button onClick={() => setAssetModalOpen(true)} className="px-3 py-1 bg-white border border-gray-300 rounded text-[10px] font-bold text-gray-700 hover:bg-gray-50 flex items-center gap-1">
-                                        <RefreshCw size={12} /> Reassign
+                                    <button
+                                        type="button"
+                                        onClick={handleOpenAssign}
+                                        className="px-3 py-1.5 bg-white border border-gray-300 rounded-md text-xs font-bold text-gray-700 hover:bg-gray-50 flex items-center gap-1.5"
+                                    >
+                                        <RefreshCw size={13} /> Reassign
                                     </button>
-                                    <button onClick={handleUnassign} className="px-3 py-1 bg-red-50 border border-red-200 rounded text-[10px] font-bold text-red-600 hover:bg-red-100 flex items-center gap-1">
-                                        <Unlink size={12} /> Unassign
+                                    <button
+                                        type="button"
+                                        disabled={hasExecutedStops}
+                                        onClick={handleUnassign}
+                                        className="px-3 py-1.5 bg-red-50 border border-red-200 rounded-md text-xs font-bold text-red-600 hover:bg-red-100 flex items-center gap-1.5 disabled:opacity-50"
+                                    >
+                                        <Unlink size={13} /> Unassign
                                     </button>
                                 </>
                             ) : (
-                                <button onClick={() => setAssetModalOpen(true)} className="px-3 py-1 bg-blue-500 text-white rounded text-[10px] font-bold hover:bg-blue-600 flex items-center gap-1">
-                                    <Link size={12} /> Assign Unit
+                                <button
+                                    type="button"
+                                    onClick={handleOpenAssign}
+                                    className="px-3.5 py-1.5 bg-blue-600 text-white rounded-md text-xs font-bold hover:bg-blue-700 flex items-center gap-1.5"
+                                >
+                                    <Link size={13} /> Assign Unit
                                 </button>
                             )}
                         </div>
                     )}
                 </div>
-                <div className="p-4 grid grid-cols-4 gap-6">
+                <div className="p-4 grid grid-cols-4 gap-5">
                     <div>
-                        <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">Truck</label>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Tractor (Truck)</label>
                         <div className={readOnlyBox}>{data?.truck || '—'}</div>
                     </div>
                     <div>
-                        <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">Trailer</label>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Trailer</label>
                         <div className={readOnlyBox}>{data?.trailer || '—'}</div>
                     </div>
                     <div>
-                        <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">Driver 1</label>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Driver 1</label>
                         <div className={readOnlyBox}>{data?.driver1 || '—'}</div>
                     </div>
                     <div>
-                        <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1">Driver 2</label>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Co-Driver</label>
                         <div className={readOnlyBox}>{data?.driver2 || '—'}</div>
                     </div>
                 </div>
             </div>
 
-            <div className="bg-white border border-gray-200 rounded shadow-sm">
-                <div className="flex justify-between items-center p-3 border-b border-gray-100 bg-gray-50">
-                    <h3 className="text-xs font-bold text-gray-700 uppercase">Movements (Dispatch)</h3>
+            <div className="bg-white border border-gray-300 rounded-lg shadow-sm overflow-hidden">
+                <div className="px-4 py-3 border-b border-gray-200 bg-gray-50">
+                    <h3 className="text-xs font-bold text-gray-700 uppercase">Route Movements &amp; Stop Execution</h3>
                 </div>
                 <div className="overflow-x-auto">
-                    <table className="w-full text-left text-[10px] border-collapse">
+                    <table className="w-full text-left text-xs border-collapse">
                         <thead className="bg-gray-100 text-gray-600 uppercase">
                             <tr>
-                                <th className="px-3 py-2 font-bold border-b border-gray-200">Type / ID</th>
-                                <th className="px-3 py-2 font-bold border-b border-gray-200">Status</th>
-                                <th className="px-3 py-2 font-bold border-b border-gray-200">Origin / Dest</th>
-                                <th className="px-3 py-2 font-bold border-b border-gray-200">Distance</th>
-                                <th className="px-3 py-2 font-bold border-b border-gray-200">Asset</th>
-                                <th className="px-3 py-2 font-bold border-b border-gray-200">Schedule</th>
-                                <th className="px-3 py-2 font-bold border-b border-gray-200">Actual</th>
+                                <th className="px-3 py-2.5 font-bold border-b border-gray-200">Leg / ID</th>
+                                <th className="px-3 py-2.5 font-bold border-b border-gray-200">Status</th>
+                                <th className="px-3 py-2.5 font-bold border-b border-gray-200">Origin → Destination</th>
+                                <th className="px-3 py-2.5 font-bold border-b border-gray-200">Distance</th>
+                                <th className="px-3 py-2.5 font-bold border-b border-gray-200">Asset</th>
+                                <th className="px-3 py-2.5 font-bold border-b border-gray-200">Scheduled</th>
+                                <th className="px-3 py-2.5 font-bold border-b border-gray-200">Actual In / Out</th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-gray-100">
-                            {allMovements.map(mov => (
-                                <tr key={mov.id} className="hover:bg-blue-50 transition-colors">
-                                    <td className="px-3 py-2 align-top">
-                                        <div className="flex flex-col gap-1.5">
-                                            <div className={`font-bold ${mov.type === 'EMPTY' ? 'text-amber-600' : 'text-blue-700'}`}>{mov.type}</div>
-                                            <div className="text-gray-400 font-mono text-[9px]">{mov.movId}</div>
+                        <tbody className="divide-y divide-gray-200">
+                            {allMovements.map((mov) => (
+                                <tr key={mov.id} className="hover:bg-blue-50/50 transition-colors">
+                                    <td className="px-3 py-2.5 align-top">
+                                        <div className={`font-bold ${mov.type.includes('EMPTY') ? 'text-amber-600' : 'text-blue-600'}`}>
+                                            {mov.type}
+                                        </div>
+                                        <div className="text-gray-400 font-mono text-[10px]">{mov.movId}</div>
+                                    </td>
+                                    <td className="px-3 py-2.5 align-top">
+                                        <span
+                                            className={`px-2 py-0.5 rounded font-bold text-[10px] uppercase ${
+                                                mov.status === 'Completed'
+                                                    ? 'bg-emerald-100 text-emerald-800'
+                                                    : mov.status === 'Arrived'
+                                                      ? 'bg-blue-100 text-blue-800'
+                                                      : 'bg-gray-100 text-gray-600'
+                                            }`}
+                                        >
+                                            {mov.status}
+                                        </span>
+                                    </td>
+                                    <td className="px-3 py-2.5 align-top space-y-1 min-w-[180px]">
+                                        <div className={fieldStandard}>
+                                            <span className="text-gray-400 font-semibold mr-1.5">{mov.originType}:</span>
+                                            {mov.originCity}
+                                        </div>
+                                        <div className={fieldStandard}>
+                                            <span className="text-gray-400 font-semibold mr-1.5">{mov.destType}:</span>
+                                            {mov.destCity}
                                         </div>
                                     </td>
-                                    <td className="px-3 py-2 align-top">
-                                        <span className={`px-1.5 py-0.5 rounded font-bold text-[9px] uppercase ${
-                                            mov.status === 'Completed' ? 'bg-green-100 text-green-700' :
-                                            mov.status === 'Arrived' ? 'bg-blue-100 text-blue-700' :
-                                            mov.type === 'EMPTY' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'
-                                        }`}>{mov.status}</span>
-                                    </td>
-                                    <td className="px-3 py-2 align-top">
-                                        <div className="flex flex-col gap-1.5 min-w-[150px]">
-                                            <div className={fieldStandard}><span className="text-gray-400 font-medium mr-1">{mov.originType}:</span> {mov.originCity}</div>
-                                            <div className={fieldStandard}><span className="text-gray-400 font-medium mr-1">{mov.destType}:</span> {mov.destCity}</div>
+                                    <td className="px-3 py-2.5 align-top font-mono font-bold text-slate-700">{mov.distance}</td>
+                                    <td className="px-3 py-2.5 align-top space-y-1 min-w-[130px]">
+                                        <div className={fieldStandard}>Trk: {mov.truck}</div>
+                                        <div className={fieldStandard}>
+                                            {mov.driver1} {mov.driver2 ? `& ${mov.driver2}` : ''}
                                         </div>
                                     </td>
-                                    <td className="px-3 py-2 align-top">
-                                        <div className="font-medium text-gray-400 italic">{mov.distance}</div>
+                                    <td className="px-3 py-2.5 align-top space-y-1 min-w-[130px]">
+                                        <div className={fieldStandard}>{mov.schedStart}</div>
+                                        <div className={fieldStandard}>{mov.schedEnd}</div>
                                     </td>
-                                    <td className="px-3 py-2 align-top">
-                                        <div className="flex flex-col gap-1.5 min-w-[120px]">
-                                            <div className={fieldStandard}><span className="text-gray-400 text-[9px] uppercase mr-1 w-4">Trk</span>{mov.truck}</div>
-                                            <div className={fieldStandard}>
-                                                <span className="text-gray-400 text-[9px] uppercase mr-1 w-4">Dr</span>
-                                                <div className="truncate">{mov.driver1} {mov.driver2 ? `& ${mov.driver2}` : ''}</div>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td className="px-3 py-2 align-top">
-                                        <div className="flex flex-col gap-1.5 min-w-[110px]">
-                                            <div className={fieldStandard}>{mov.schedStart}</div>
-                                            <div className={fieldStandard}>{mov.schedEnd}</div>
-                                        </div>
-                                    </td>
-                                    <td className="px-3 py-2 align-top">
-                                        <div className="flex flex-col gap-1.5 min-w-[110px]">
-                                            <div className={fieldStandard}>{mov.actIn}</div>
-                                            <div className={fieldStandard}>{mov.actOut}</div>
-                                        </div>
+                                    <td className="px-3 py-2.5 align-top space-y-1 min-w-[130px]">
+                                        <div className={fieldStandard}>In: {mov.actIn}</div>
+                                        <div className={fieldStandard}>Out: {mov.actOut}</div>
                                     </td>
                                 </tr>
                             ))}
@@ -208,6 +257,7 @@ export function OperationsTab({ mode, data, stops, updateData }: { mode: string;
             <AssetSelectModal
                 isOpen={isAssetModalOpen}
                 onClose={() => setAssetModalOpen(false)}
+                requiredEquipment={data?.equipmentRequired}
                 onSelect={handleAssetsSelected}
             />
         </div>

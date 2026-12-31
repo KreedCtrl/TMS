@@ -1,11 +1,13 @@
 import { useMemo } from 'react';
 import { Modal } from '../ui/Modal';
+import { sortableTmsMs } from '../../utils/scheduleShortcuts';
 
 interface UnitHistoryModalProps {
     isOpen: boolean;
     onClose: () => void;
     truckUnitNumber: string;
     orders: any[];
+    onOpenOrder?: (orderId: number) => void;
 }
 
 function sortedStops(order: any): any[] {
@@ -15,17 +17,13 @@ function sortedStops(order: any): any[] {
 function getOrigin(stops: any[]): string {
     const s = stops[0];
     if (!s) return '—';
-    const city = s.city || '';
-    const state = s.state || '';
-    return [city, state].filter(Boolean).join(', ') || '—';
+    return [s.country || 'RO', s.postalCode || s.zip_code, s.city].filter(Boolean).join(' · ') || '—';
 }
 
 function getDestination(stops: any[]): string {
     if (stops.length < 2) return getOrigin(stops);
     const s = stops[stops.length - 1];
-    const city = s.city || '';
-    const state = s.state || '';
-    return [city, state].filter(Boolean).join(', ') || '—';
+    return [s.country || 'RO', s.postalCode || s.zip_code, s.city].filter(Boolean).join(' · ') || '—';
 }
 
 function getDeliveryDate(order: any): string {
@@ -34,12 +32,12 @@ function getDeliveryDate(order: any): string {
     if (!last) return '—';
     const actual = last.actualOut ?? last.actual_out;
     if (actual) return actual;
-    const d = last.dateTill ?? last.date_till ?? '';
+    const d = last.dateTill ?? last.date_till ?? last.dateFrom ?? last.date_from ?? '';
     const t = last.timeTill ?? last.time_till ?? '';
     return [d, t].filter(Boolean).join(' ') || '—';
 }
 
-export function UnitHistoryModal({ isOpen, onClose, truckUnitNumber, orders }: UnitHistoryModalProps) {
+export function UnitHistoryModal({ isOpen, onClose, truckUnitNumber, orders, onOpenOrder }: UnitHistoryModalProps) {
     const historyRows = useMemo(() => {
         if (!truckUnitNumber) return [];
         return orders
@@ -48,14 +46,14 @@ export function UnitHistoryModal({ isOpen, onClose, truckUnitNumber, orders }: U
                     (o.truck || '').trim() === truckUnitNumber.trim() &&
                     (o.status || '').toUpperCase() === 'DELIVERED'
             )
-            .sort((a, b) => getDeliveryDate(b).localeCompare(getDeliveryDate(a)));
+            .sort((a, b) => sortableTmsMs(getDeliveryDate(b), null, 0) - sortableTmsMs(getDeliveryDate(a), null, 0));
     }, [orders, truckUnitNumber]);
 
     return (
         <Modal
             isOpen={isOpen}
             onClose={onClose}
-            title={`Load History — ${truckUnitNumber || 'Unit'}`}
+            title={`Delivered Load History — Trk ${truckUnitNumber || 'Unit'}`}
             size="lg"
         >
             <div className="p-4">
@@ -72,16 +70,25 @@ export function UnitHistoryModal({ isOpen, onClose, truckUnitNumber, orders }: U
                                     <th className="px-3 py-2 font-bold border-b border-gray-200">Customer</th>
                                     <th className="px-3 py-2 font-bold border-b border-gray-200">Origin</th>
                                     <th className="px-3 py-2 font-bold border-b border-gray-200">Destination</th>
-                                    <th className="px-3 py-2 font-bold border-b border-gray-200">Delivery Date</th>
+                                    <th className="px-3 py-2 font-bold border-b border-gray-200">Delivered At</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
                                 {historyRows.map((order) => {
                                     const stops = sortedStops(order);
                                     return (
-                                        <tr key={order.id} className="hover:bg-blue-50/50">
+                                        <tr
+                                            key={order.id}
+                                            onClick={() => {
+                                                if (onOpenOrder) {
+                                                    onClose();
+                                                    onOpenOrder(order.id);
+                                                }
+                                            }}
+                                            className={`hover:bg-blue-50/50 ${onOpenOrder ? 'cursor-pointer' : ''}`}
+                                        >
                                             <td className="px-3 py-2 font-bold text-blue-700">
-                                                {order.orderNumber || order.order_number || order.id}
+                                                #{order.orderNumber || order.order_number || order.id}
                                             </td>
                                             <td className="px-3 py-2 text-gray-800">{order.customer || '—'}</td>
                                             <td className="px-3 py-2 text-gray-700">{getOrigin(stops)}</td>

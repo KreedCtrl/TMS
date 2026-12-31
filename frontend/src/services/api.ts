@@ -1,5 +1,25 @@
 const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 
+export interface OrderLogItem {
+    id: number;
+    orderId: number;
+    user: string;
+    userRole?: string;
+    category: string;
+    action: string;
+    details: string;
+    timestamp: string;
+}
+
+export interface PostalLookupResult {
+    found: boolean;
+    country: string;
+    postalCode: string;
+    city?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+}
+
 export function parseApiError(err: unknown): string {
     if (err instanceof Error) {
         try {
@@ -38,28 +58,45 @@ export const api = {
     getHealth: () => request<{ status: string }>('/health'),
     getCustomers: () => request<any[]>('/customers/'),
     getDispatchers: () => request<any[]>('/dispatchers/'),
-    getEquipment: () => request<any[]>('/equipment/'),
+    getEquipmentTypes: () => request<any[]>('/equipment_types/'),
+    getEquipment: () => request<any[]>('/equipment_types/'),
     getFreightTypes: () => request<any[]>('/freight_types/'),
-    getAssets: () => request<any[]>('/assets/'),
-    getLocations: () => request<any[]>('/locations/'),
+    getLocations: (q = '', limit = 50) => {
+        const params = new URLSearchParams();
+        if (q.trim()) params.set('q', q.trim());
+        params.set('limit', String(limit));
+        return request<any[]>(`/locations/?${params.toString()}`);
+    },
+    lookupPostalCode: (country: string, postalCode: string) => {
+        const params = new URLSearchParams({
+            country: country.trim().toUpperCase(),
+            postal_code: postalCode.trim(),
+        });
+        return request<PostalLookupResult>(`/postal_lookup/?${params.toString()}`);
+    },
 
     getOrders: (params?: Record<string, string>) => {
-        const query = params ? `?${new URLSearchParams(params).toString()}` : '';
-        return request<any[]>(`/orders/${query}`);
+        const cleanParams: Record<string, string> = {};
+        if (params) {
+            for (const [k, v] of Object.entries(params)) {
+                if (v !== undefined && v !== null && String(v).trim() !== '') {
+                    cleanParams[k] = String(v).trim();
+                }
+            }
+        }
+        const qs = new URLSearchParams(cleanParams).toString();
+        return request<any[]>(`/orders/${qs ? `?${qs}` : ''}`);
     },
+
     getOrder: (orderId: number) => request<any>(`/orders/${orderId}`),
+
+    getOrderLogs: (orderId: number) => request<OrderLogItem[]>(`/orders/${orderId}/logs`),
 
     createOrder: async (payload: any) => {
         return request<any>('/orders/', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload),
-        });
-    },
-
-    deleteResource: (category: string, itemId: number) => {
-        return request<any>(`/${category}/${itemId}`, {
-            method: 'DELETE',
         });
     },
 
@@ -77,42 +114,46 @@ export const api = {
 
     saveResource: async (category: string, payload: any) => {
         if (!payload.id || payload.id === -1) {
-            const { id, ...dataToSend } = payload;
-            
+            const { id: _unusedId, ...dataToSend } = payload;
             return request<any>(`/${category}/`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(dataToSend),
             });
-        } 
-        else {
-            return request<any>(`/${category}/${payload.id}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-            });
         }
+        return request<any>(`/${category}/${payload.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
     },
-    
+
+    deleteResource: (category: string, itemId: number) => {
+        return request<any>(`/${category}/${itemId}`, {
+            method: 'DELETE',
+        });
+    },
+
     assignOrderToUnit: (orderId: number, puId: number) => {
         return request<any>(`/orders/${orderId}/assign/${puId}`, { method: 'PUT' });
     },
+
     dispatchOrder: (orderId: number) => {
         return request<any>(`/orders/${orderId}/dispatch`, { method: 'PUT' });
     },
+
     unassignOrder: (orderId: number) => {
         return request<any>(`/orders/${orderId}/unassign`, { method: 'PUT' });
     },
 
-    updateStopActuals: (stopId: number, actualIn: string, actualOut: string) => {
-        const body: Record<string, string> = {};
-        if (actualIn) body.actual_in = actualIn;
-        if (actualOut) body.actual_out = actualOut;
+    updateStopActuals: (stopId: number, actualIn: string | null, actualOut: string | null) => {
         return request<any>(`/stops/${stopId}/actuals`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
+            body: JSON.stringify({
+                actual_in: actualIn?.trim() ? actualIn.trim() : null,
+                actual_out: actualOut?.trim() ? actualOut.trim() : null,
+            }),
         });
     },
 };
-

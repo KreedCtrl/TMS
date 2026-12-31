@@ -1,52 +1,70 @@
-import { useMemo, useState } from 'react';
-import { Plus, Trash2, History } from 'lucide-react';
+import { useMemo } from 'react';
+import { Plus, Trash2, History, Route } from 'lucide-react';
+import type { OrderLogItem } from '../services/api';
+import { formatIsoToTms } from '../utils/scheduleShortcuts';
 
-export type RatingLineRow = { id: number; description: string; amount: number };
+export type RatingLineRow = { id: number; type?: string; description: string; amount: number };
 
 export type RatingChargesData = {
     additions: RatingLineRow[];
     deductions: RatingLineRow[];
 };
 
-const emptyRow = (): RatingLineRow => ({ id: Date.now() + Math.random(), description: '', amount: 0 });
+const ADDITION_TYPES = [
+    'Waiting Time / Demurrage',
+    'Extra Stop',
+    'Road Toll / Maut',
+    'Pallet Exchange',
+    'Cancellation / Truck Not Used',
+    'Customs Clearance',
+    'Weekend / Express Surcharge',
+    'Other',
+];
+
+const DEDUCTION_TYPES = [
+    'Fuel / Toll Advance',
+    'Ferry / Tunnel Ticket',
+    'Secure Parking',
+    'Cargo Claim Deduction',
+    'Other',
+];
+
+const emptyRow = (defaultType = 'Other'): RatingLineRow => ({
+    id: Date.now() + Math.random(),
+    type: defaultType,
+    description: '',
+    amount: 0,
+});
 
 export function defaultRatingCharges(): RatingChargesData {
-    return { additions: [emptyRow()], deductions: [emptyRow()] };
+    return {
+        additions: [emptyRow(ADDITION_TYPES[0])],
+        deductions: [emptyRow(DEDUCTION_TYPES[0])],
+    };
 }
 
 export function parseRatingCharges(raw: unknown): RatingChargesData {
-    const fallback = defaultRatingCharges;
-    if (!raw) return fallback();
+    if (!raw) return defaultRatingCharges();
     try {
         const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-        if (Array.isArray(parsed)) {
-            const additions = parsed.map((row: any, i: number) => ({
-                id: row.id ?? Date.now() + i,
-                description: row.description ?? '',
-                amount: Number(row.amount) || 0,
-            }));
-            return {
-                additions: additions.length ? additions : [emptyRow()],
-                deductions: [emptyRow()],
-            };
-        }
         if (parsed && typeof parsed === 'object') {
-            const mapRows = (arr: unknown): RatingLineRow[] => {
-                if (!Array.isArray(arr) || arr.length === 0) return [emptyRow()];
+            const mapRows = (arr: unknown, fallbackType: string): RatingLineRow[] => {
+                if (!Array.isArray(arr) || arr.length === 0) return [emptyRow(fallbackType)];
                 return arr.map((row: any, i: number) => ({
                     id: row.id ?? Date.now() + i,
+                    type: row.type ?? fallbackType,
                     description: row.description ?? '',
                     amount: Number(row.amount) || 0,
                 }));
             };
             return {
-                additions: mapRows(parsed.additions),
-                deductions: mapRows(parsed.deductions),
+                additions: mapRows((parsed as any).additions, ADDITION_TYPES[0]),
+                deductions: mapRows((parsed as any).deductions, DEDUCTION_TYPES[0]),
             };
         }
-        return fallback();
+        return defaultRatingCharges();
     } catch {
-        return fallback();
+        return defaultRatingCharges();
     }
 }
 
@@ -54,91 +72,104 @@ export function serializeRatingCharges(data: RatingChargesData): string {
     return JSON.stringify(data);
 }
 
-/** @deprecated use RatingLineRow */
-export type AdditionalChargeRow = RatingLineRow;
-
-/** @deprecated use parseRatingCharges */
-export function parseExtraCharges(raw: unknown): RatingLineRow[] {
-    return parseRatingCharges(raw).additions;
-}
-
 interface RatingTabProps {
     mode: string;
     data: any;
+    totalRouteKm: number;
     updateData: (field: string, value: any) => void;
     ratingCharges: RatingChargesData;
     setRatingCharges: (data: RatingChargesData) => void;
+    orderLogs?: OrderLogItem[];
 }
 
-function DynamicChargeTable({
+function ChargeTable({
     title,
     subtitle,
+    typeOptions,
     rows,
     isEditing,
     onAdd,
     onUpdate,
     onDelete,
-    amountClassName,
+    accentClass,
 }: {
     title: string;
     subtitle: string;
+    typeOptions: string[];
     rows: RatingLineRow[];
     isEditing: boolean;
     onAdd: () => void;
     onUpdate: (id: number, patch: Partial<RatingLineRow>) => void;
     onDelete: (id: number) => void;
-    amountClassName?: string;
+    accentClass: string;
 }) {
-    const inputClass =
-        'h-8 px-2 border border-gray-400 bg-white rounded-[3px] text-sm font-bold text-[#172b4d] focus:border-[#0052cc] focus:ring-1 focus:ring-blue-200 outline-none disabled:bg-[#f0f2f5] disabled:text-gray-700 disabled:border-gray-300 transition-colors w-full';
-    const addTableBtn =
-        'flex items-center gap-1 px-2 py-1 bg-white border border-gray-400 rounded text-[10px] font-bold text-[#0052cc] hover:bg-blue-50 transition-all disabled:opacity-50 disabled:bg-gray-100';
+    const cellInput =
+        'h-8 px-2 border border-gray-300 bg-white rounded text-xs font-semibold text-slate-900 focus:border-blue-600 outline-none disabled:bg-gray-100 disabled:text-gray-500 w-full';
 
     const total = rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
 
     return (
-        <div className="flex flex-col gap-3 flex-1 min-h-0">
-            <div className="flex justify-between items-start gap-2">
+        <div className="bg-white border border-gray-300 rounded-lg p-4 flex flex-col gap-3 shadow-sm">
+            <div className="flex justify-between items-center">
                 <div>
-                    <h3 className="text-base font-bold text-[#172b4d]">{title}</h3>
-                    <p className="text-[10px] text-gray-500 font-medium uppercase tracking-wide">{subtitle}</p>
+                    <h4 className="text-sm font-bold text-slate-800">{title}</h4>
+                    <p className="text-[11px] text-slate-500">{subtitle}</p>
                 </div>
-                <button type="button" disabled={!isEditing} onClick={onAdd} className={addTableBtn}>
-                    <Plus size={12} /> Add
+                <button
+                    type="button"
+                    disabled={!isEditing}
+                    onClick={onAdd}
+                    className="flex items-center gap-1 px-3 py-1.5 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded-md text-xs font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-100 disabled:opacity-45"
+                >
+                    <Plus size={13} /> Add Line
                 </button>
             </div>
 
-            <div className="border border-gray-300 rounded overflow-hidden flex-1 min-h-[160px] flex flex-col">
+            <div className="border border-gray-200 rounded-md overflow-hidden">
                 <table className="w-full text-xs">
-                    <thead className="bg-gray-100 font-bold text-gray-600 uppercase border-b border-gray-300 sticky top-0">
+                    <thead className="bg-gray-100 font-bold text-gray-600 uppercase border-b border-gray-200">
                         <tr>
-                            <th className="px-2 py-1.5 text-left border-r">Description</th>
-                            <th className="px-2 py-1.5 text-right w-28 border-r">Amount</th>
-                            <th className="px-2 py-1.5 w-10" />
+                            <th className="px-2.5 py-2 text-left border-r w-44">Category</th>
+                            <th className="px-2.5 py-2 text-left border-r">Description / Note</th>
+                            <th className="px-2.5 py-2 text-right w-28 border-r">Amount (€)</th>
+                            <th className="w-9" />
                         </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-200 bg-white">
+                    <tbody className="divide-y divide-gray-200">
                         {rows.map((row) => (
                             <tr key={row.id}>
-                                <td className="p-1 border-r">
+                                <td className="p-1.5 border-r">
+                                    <select
+                                        disabled={!isEditing}
+                                        value={row.type || typeOptions[0]}
+                                        onChange={(e) => onUpdate(row.id, { type: e.target.value })}
+                                        className={cellInput}
+                                    >
+                                        {typeOptions.map((opt) => (
+                                            <option key={opt} value={opt}>
+                                                {opt}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </td>
+                                <td className="p-1.5 border-r">
                                     <input
                                         disabled={!isEditing}
                                         type="text"
-                                        className={inputClass}
-                                        placeholder="Description"
+                                        placeholder="Optional details..."
                                         value={row.description}
                                         onChange={(e) => onUpdate(row.id, { description: e.target.value })}
+                                        className={cellInput}
                                     />
                                 </td>
-                                <td className="p-1 border-r">
+                                <td className="p-1.5 border-r">
                                     <input
                                         disabled={!isEditing}
                                         type="number"
-                                        className={`${inputClass} text-right ${amountClassName ?? ''}`}
+                                        step="0.01"
                                         value={row.amount}
-                                        onChange={(e) =>
-                                            onUpdate(row.id, { amount: Number(e.target.value) || 0 })
-                                        }
+                                        onChange={(e) => onUpdate(row.id, { amount: Number(e.target.value) || 0 })}
+                                        className={`${cellInput} text-right font-mono ${accentClass}`}
                                     />
                                 </td>
                                 <td className="p-1 text-center">
@@ -146,8 +177,7 @@ function DynamicChargeTable({
                                         type="button"
                                         disabled={!isEditing}
                                         onClick={() => onDelete(row.id)}
-                                        className="p-1 text-red-500 hover:bg-red-50 rounded disabled:opacity-40"
-                                        title="Delete row"
+                                        className="p-1 text-gray-400 hover:text-red-600 rounded disabled:opacity-30"
                                     >
                                         <Trash2 size={14} />
                                     </button>
@@ -157,30 +187,34 @@ function DynamicChargeTable({
                     </tbody>
                 </table>
             </div>
-            <div className="flex justify-end items-center gap-2 text-xs">
-                <span className="font-bold text-gray-500 uppercase">{subtitle} Total</span>
-                <span className={`font-mono font-bold text-sm ${amountClassName ?? 'text-[#172b4d]'}`}>
-                    ${total.toFixed(2)}
-                </span>
+
+            <div className="flex justify-end items-center gap-2 pt-1 text-xs">
+                <span className="font-bold text-slate-500 uppercase">Subtotal:</span>
+                <span className={`font-mono font-extrabold text-sm ${accentClass}`}>€{total.toFixed(2)}</span>
             </div>
         </div>
     );
 }
 
-export function RatingTab({ mode, data, updateData, ratingCharges, setRatingCharges }: RatingTabProps) {
-    const isEditing = mode !== 'VIEW';
+export function RatingTab({
+    mode,
+    data,
+    totalRouteKm,
+    updateData,
+    ratingCharges,
+    setRatingCharges,
+    orderLogs = [],
+}: RatingTabProps) {
+    const isEditing = mode === 'EDIT' || mode === 'CREATE';
     const { additions, deductions } = ratingCharges;
 
-    const labelClass = 'block text-[10px] text-[#5e6c84] font-bold uppercase tracking-wider mb-0.5';
+    const labelClass = 'block text-[11px] text-slate-500 font-bold uppercase tracking-wider mb-1';
     const inputClass =
-        'h-8 px-2 border border-gray-400 bg-white rounded-[3px] text-sm font-bold text-[#172b4d] focus:border-[#0052cc] focus:ring-1 focus:ring-blue-200 outline-none disabled:bg-[#f0f2f5] disabled:text-gray-700 disabled:border-gray-300 transition-colors w-full';
-    const selectClass =
-        'h-8 px-1 border border-gray-400 bg-white rounded-[3px] text-sm font-bold text-[#172b4d] focus:border-[#0052cc] outline-none disabled:bg-[#f0f2f5] w-full';
+        'h-9 px-2.5 border border-gray-300 bg-white rounded-md text-xs font-bold text-slate-900 focus:border-blue-600 outline-none disabled:bg-gray-100 disabled:text-gray-600 w-full';
 
     const rateMethod = data?.rateMethod ?? 'Flat Rate';
     const rate = Number(data?.rate ?? 0);
     const rateUnits = Number(data?.rateUnits ?? 1);
-    const qtyUnit = data?.rateQtyUnit ?? 'Weight';
 
     const linehaul = useMemo(() => {
         if (rateMethod === 'Flat Rate') return rate;
@@ -196,223 +230,201 @@ export function RatingTab({ mode, data, updateData, ratingCharges, setRatingChar
         [deductions]
     );
 
-    const totalRate = linehaul + additionsTotal - deductionsTotal;
-    const totalInvoice = totalRate;
+    const totalInvoice = linehaul + additionsTotal - deductionsTotal;
+    const effectiveEurPerKm = totalRouteKm > 0 ? totalInvoice / totalRouteKm : 0;
 
-    const [activityLog] = useState([{ date: '>', text: 'Billing history...' }]);
+    const financeLogs = useMemo(
+        () => orderLogs.filter((l) => l.category === 'FINANCE' || l.category === 'CREATE'),
+        [orderLogs]
+    );
 
-    const patchAdditions = (next: RatingLineRow[]) =>
-        setRatingCharges({ ...ratingCharges, additions: next });
-    const patchDeductions = (next: RatingLineRow[]) =>
-        setRatingCharges({ ...ratingCharges, deductions: next });
-
-    const addAddition = () => patchAdditions([...additions, emptyRow()]);
-    const addDeduction = () => patchDeductions([...deductions, emptyRow()]);
-
-    const deleteAddition = (id: number) => {
-        const next = additions.filter((r) => r.id !== id);
-        patchAdditions(next.length ? next : [emptyRow()]);
-    };
-    const deleteDeduction = (id: number) => {
-        const next = deductions.filter((r) => r.id !== id);
-        patchDeductions(next.length ? next : [emptyRow()]);
-    };
-
-    const updateAddition = (id: number, patch: Partial<RatingLineRow>) =>
-        patchAdditions(additions.map((r) => (r.id === id ? { ...r, ...patch } : r)));
-    const updateDeduction = (id: number, patch: Partial<RatingLineRow>) =>
-        patchDeductions(deductions.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+    const patchAdditions = (next: RatingLineRow[]) => setRatingCharges({ ...ratingCharges, additions: next });
+    const patchDeductions = (next: RatingLineRow[]) => setRatingCharges({ ...ratingCharges, deductions: next });
 
     return (
-        <div className="flex h-full flex-col bg-white">
-            <div className="flex-1 overflow-y-auto">
-                <div className="grid grid-cols-2 border-b border-gray-400">
-                    <div className="p-6 border-r border-gray-400 flex flex-col gap-6">
-                        <div className="flex justify-between items-center pb-2 border-b border-gray-200">
-                            <h3 className="text-base font-bold text-[#172b4d]">Primary Revenue</h3>
-                        </div>
+        <div className="flex-1 overflow-y-auto p-6 bg-gray-50 space-y-5">
+            {/* 1. TOP KPI SUMMARY STRIP */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white border border-gray-300 rounded-lg p-4 shadow-sm">
+                    <div className="text-[11px] font-bold uppercase text-slate-500">Base Freight (Linehaul)</div>
+                    <div className="text-xl font-extrabold font-mono text-slate-900 mt-1">€{linehaul.toFixed(2)}</div>
+                </div>
+                <div className="bg-white border border-gray-300 rounded-lg p-4 shadow-sm">
+                    <div className="text-[11px] font-bold uppercase text-emerald-700">Accessorials (+)</div>
+                    <div className="text-xl font-extrabold font-mono text-emerald-600 mt-1">
+                        +€{additionsTotal.toFixed(2)}
+                    </div>
+                </div>
+                <div className="bg-white border border-gray-300 rounded-lg p-4 shadow-sm">
+                    <div className="text-[11px] font-bold uppercase text-rose-700">Advances / Deductions (−)</div>
+                    <div className="text-xl font-extrabold font-mono text-rose-600 mt-1">
+                        −€{deductionsTotal.toFixed(2)}
+                    </div>
+                </div>
+                <div className="bg-blue-600 text-white rounded-lg p-4 shadow-md flex flex-col justify-between">
+                    <div className="flex justify-between items-center">
+                        <span className="text-[11px] font-bold uppercase text-blue-100">Net Invoice Total</span>
+                        <span className="text-[11px] font-mono bg-blue-700 px-2 py-0.5 rounded">
+                            {totalRouteKm > 0 ? `€${effectiveEurPerKm.toFixed(2)}/km` : '— €/km'}
+                        </span>
+                    </div>
+                    <div className="text-2xl font-extrabold font-mono mt-1">€{totalInvoice.toFixed(2)}</div>
+                </div>
+            </div>
 
-                        <div className="flex flex-wrap gap-4">
-                            <div className="w-[45%] min-w-[140px]">
-                                <label className={labelClass}>Rate Method</label>
-                                <select
-                                    disabled={!isEditing}
-                                    className={selectClass}
-                                    value={rateMethod}
-                                    onChange={(e) => updateData('rateMethod', e.target.value)}
+            {/* 2. PRIMARY TARIFF & BILLING BAR */}
+            <div className="bg-white border border-gray-300 rounded-lg p-5 shadow-sm">
+                <div className="grid grid-cols-1 md:grid-cols-6 gap-4 items-end">
+                    <div className="md:col-span-1">
+                        <label className={labelClass}>Rate Method</label>
+                        <select
+                            disabled={!isEditing}
+                            className={inputClass}
+                            value={rateMethod}
+                            onChange={(e) => {
+                                const m = e.target.value;
+                                updateData('rateMethod', m);
+                                if (m === 'Per km' && totalRouteKm > 0) {
+                                    updateData('rateUnits', totalRouteKm);
+                                    updateData('rateQtyUnit', 'km');
+                                } else if (m === 'Per Pallet' && data?.pallets > 0) {
+                                    updateData('rateUnits', data.pallets);
+                                    updateData('rateQtyUnit', 'EUR Pallets');
+                                }
+                            }}
+                        >
+                            <option value="Flat Rate">Flat Rate (All-in)</option>
+                            <option value="Per km">Per km (€/km)</option>
+                            <option value="Per Pallet">Per EUR Pallet</option>
+                            <option value="Per LDM">Per LDM</option>
+                        </select>
+                    </div>
+
+                    <div className="md:col-span-1">
+                        <label className={labelClass}>
+                            {rateMethod === 'Per km'
+                                ? 'Billable km'
+                                : rateMethod === 'Flat Rate'
+                                  ? 'Units (Fixed)'
+                                  : 'Units'}
+                        </label>
+                        <div className="flex gap-1.5">
+                            <input
+                                disabled={!isEditing || rateMethod === 'Flat Rate'}
+                                type="number"
+                                step="0.1"
+                                className={inputClass}
+                                value={rateMethod === 'Flat Rate' ? 1 : rateUnits}
+                                onChange={(e) => updateData('rateUnits', Number(e.target.value) || 0)}
+                            />
+                            {isEditing && rateMethod === 'Per km' && totalRouteKm > 0 && (
+                                <button
+                                    type="button"
+                                    title={`Sync ${totalRouteKm} km from Route`}
+                                    onClick={() => updateData('rateUnits', totalRouteKm)}
+                                    className="h-9 px-2.5 bg-blue-50 border border-blue-300 text-blue-700 rounded-md text-xs font-bold hover:bg-blue-100 shrink-0 flex items-center gap-1"
                                 >
-                                    <option>Flat Rate</option>
-                                    <option>Per Quantity</option>
-                                    <option>Per Distance</option>
-                                </select>
-                            </div>
-
-                            {rateMethod === 'Per Quantity' && (
-                                <>
-                                    <div className="w-[30%] min-w-[120px]">
-                                        <label className={labelClass}>Unit Type</label>
-                                        <select
-                                            disabled={!isEditing}
-                                            className={selectClass}
-                                            value={qtyUnit}
-                                            onChange={(e) => updateData('rateQtyUnit', e.target.value)}
-                                        >
-                                            <option>Weight</option>
-                                            <option>Pallets</option>
-                                            <option>Cases</option>
-                                        </select>
-                                    </div>
-                                    <div className="w-24">
-                                        <label className={labelClass}>Units</label>
-                                        <input
-                                            disabled={!isEditing}
-                                            type="number"
-                                            className={inputClass}
-                                            value={rateUnits}
-                                            onChange={(e) => updateData('rateUnits', Number(e.target.value) || 0)}
-                                        />
-                                    </div>
-                                </>
+                                    <Route size={13} /> {totalRouteKm}
+                                </button>
                             )}
-
-                            {rateMethod === 'Per Distance' && (
-                                <div className="w-28">
-                                    <label className={labelClass}>Miles</label>
-                                    <input
-                                        disabled={!isEditing}
-                                        type="number"
-                                        className={inputClass}
-                                        value={rateUnits}
-                                        onChange={(e) => updateData('rateUnits', Number(e.target.value) || 0)}
-                                    />
-                                </div>
-                            )}
-                        </div>
-
-                        <div>
-                            <label className={labelClass}>
-                                {rateMethod === 'Flat Rate' ? 'Rate' : 'Rate (per unit)'}
-                            </label>
-                            <div className="relative w-48">
-                                <span className="absolute left-2 top-1.5 text-gray-500 font-bold">$</span>
-                                <input
-                                    disabled={!isEditing}
-                                    type="number"
-                                    className={`${inputClass} pl-6 text-lg`}
-                                    value={rate}
-                                    onChange={(e) => updateData('rate', Number(e.target.value) || 0)}
-                                />
-                            </div>
-                        </div>
-
-                        <div className="mt-auto flex justify-between items-end border-t border-gray-200 pt-4">
-                            <label className="text-sm font-bold text-gray-500">Total Linehaul</label>
-                            <div className="text-2xl font-extrabold text-[#172b4d] flex items-start">
-                                <span className="text-lg mt-1 mr-1 text-gray-400">$</span>
-                                {linehaul.toFixed(2)}
-                            </div>
                         </div>
                     </div>
 
-                    <div className="p-6 flex flex-col gap-6">
-                        <div className="flex justify-between items-center pb-2 border-b border-gray-200">
-                            <h3 className="text-base font-bold text-[#172b4d]">Billing Information</h3>
+                    <div className="md:col-span-1">
+                        <label className={labelClass}>
+                            {rateMethod === 'Flat Rate' ? 'Flat Rate (€)' : 'Unit Rate (€)'}
+                        </label>
+                        <div className="relative">
+                            <span className="absolute left-2.5 top-2 text-gray-500 font-bold text-xs">€</span>
+                            <input
+                                disabled={!isEditing}
+                                type="number"
+                                step="0.01"
+                                className={`${inputClass} pl-6 font-mono`}
+                                value={rate}
+                                onChange={(e) => updateData('rate', Number(e.target.value) || 0)}
+                            />
                         </div>
+                    </div>
 
-                        <div className="flex gap-4">
-                            <div className="flex-1">
-                                <label className={labelClass}>Bill To</label>
-                                <input
-                                    disabled={!isEditing}
-                                    type="text"
-                                    className={inputClass}
-                                    value={data?.billTo ?? ''}
-                                    onChange={(e) => updateData('billTo', e.target.value)}
-                                />
-                            </div>
-                            <div className="w-24">
-                                <label className={labelClass}>Revision #</label>
-                                <div className="flex items-center">
-                                    <span className="bg-gray-100 border border-r-0 border-gray-400 text-gray-500 h-8 px-2 flex items-center rounded-l text-xs font-bold">
-                                        REV
-                                    </span>
-                                    <input
-                                        disabled
-                                        type="number"
-                                        className={`${inputClass} rounded-l-none text-center bg-gray-100 text-gray-500`}
-                                        value={data?.revision ?? 1}
-                                    />
-                                </div>
-                            </div>
-                        </div>
+                    <div className="md:col-span-2">
+                        <label className={labelClass}>Bill-To Party (Invoiced Customer)</label>
+                        <input
+                            disabled={!isEditing}
+                            type="text"
+                            placeholder={data?.customer || 'Defaults to Customer'}
+                            className={inputClass}
+                            value={data?.billTo ?? ''}
+                            onChange={(e) => updateData('billTo', e.target.value)}
+                        />
+                    </div>
 
-                        <div className="grid grid-cols-2 gap-3 text-xs">
-                            <div className="bg-green-50 border border-green-200 rounded p-2">
-                                <div className="text-[10px] font-bold text-green-800 uppercase">Profit (+)</div>
-                                <div className="font-mono font-bold text-green-700">+${additionsTotal.toFixed(2)}</div>
-                            </div>
-                            <div className="bg-red-50 border border-red-200 rounded p-2">
-                                <div className="text-[px] font-bold text-red-800 uppercase">Deductions (−)</div>
-                                <div className="font-mono font-bold text-red-700">−${deductionsTotal.toFixed(2)}</div>
-                            </div>
-                        </div>
-
-                        <div>
-                            <label className={labelClass}>Total Invoice Amount</label>
-                            <div className="relative">
-                                <span className="absolute left-2 top-1.5 text-green-600 font-bold">$</span>
-                                <input
-                                    disabled
-                                    type="text"
-                                    className={`${inputClass} pl-6 font-extrabold text-green-700 bg-green-50 border-green-200`}
-                                    value={totalInvoice.toFixed(2)}
-                                />
-                            </div>
-                        </div>
-
-                        <div className="flex-1 border border-gray-300 rounded bg-gray-50 flex flex-col min-h-[100px]">
-                            <div className="px-3 py-2 border-b border-gray-200 bg-gray-100 flex items-center gap-2">
-                                <History size={14} className="text-gray-500" />
-                                <span className="text-xs font-bold text-gray-600 uppercase">Activity Log</span>
-                            </div>
-                            <div className="p-2 space-y-2 overflow-y-auto flex-1">
-                                {activityLog.map((log, idx) => (
-                                    <div key={idx} className="flex gap-2 text-xs">
-                                        <span className="font-mono text-gray-500 shrink-0">{log.date}</span>
-                                        <span className="text-[#172b4d] font-medium">{log.text}</span>
-                                    </div>
-                                ))}
-                            </div>
+                    <div className="md:col-span-1">
+                        <label className={labelClass}>Revision</label>
+                        <div className="h-9 px-3 border border-gray-300 rounded-md bg-gray-100 flex items-center justify-center text-xs font-mono font-bold text-slate-600">
+                            REV #{data?.revision ?? 1}
                         </div>
                     </div>
                 </div>
+            </div>
 
-                <div className="grid grid-cols-2 min-h-[280px]">
-                    <div className="p-6 border-r border-gray-400 flex flex-col">
-                        <DynamicChargeTable
-                            title="Charge Details (Advanced)"
-                            subtitle="Profit (+)"
-                            rows={additions}
-                            isEditing={isEditing}
-                            onAdd={addAddition}
-                            onUpdate={updateAddition}
-                            onDelete={deleteAddition}
-                            amountClassName="text-green-700"
-                        />
-                    </div>
+            {/* 3. ACCESSORIALS & DEDUCTIONS TABLES */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <ChargeTable
+                    title="Accessorial Charges (Client Additions)"
+                    subtitle="Demurrage, extra drops, road tolls, pallet exchange"
+                    typeOptions={ADDITION_TYPES}
+                    rows={additions}
+                    isEditing={isEditing}
+                    onAdd={() => patchAdditions([...additions, emptyRow(ADDITION_TYPES[0])])}
+                    onUpdate={(id, patch) =>
+                        patchAdditions(additions.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+                    }
+                    onDelete={(id) => {
+                        const next = additions.filter((r) => r.id !== id);
+                        patchAdditions(next.length ? next : [emptyRow(ADDITION_TYPES[0])]);
+                    }}
+                    accentClass="text-emerald-600"
+                />
 
-                    <div className="p-6 flex flex-col">
-                        <DynamicChargeTable
-                            title="Expenses"
-                            subtitle="Deductions (−)"
-                            rows={deductions}
-                            isEditing={isEditing}
-                            onAdd={addDeduction}
-                            onUpdate={updateDeduction}
-                            onDelete={deleteDeduction}
-                            amountClassName="text-red-700"
-                        />
-                    </div>
+                <ChargeTable
+                    title="Operational Deductions & Advances"
+                    subtitle="Toll cards, ferry tickets, driver advances, claims"
+                    typeOptions={DEDUCTION_TYPES}
+                    rows={deductions}
+                    isEditing={isEditing}
+                    onAdd={() => patchDeductions([...deductions, emptyRow(DEDUCTION_TYPES[0])])}
+                    onUpdate={(id, patch) =>
+                        patchDeductions(deductions.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+                    }
+                    onDelete={(id) => {
+                        const next = deductions.filter((r) => r.id !== id);
+                        patchDeductions(next.length ? next : [emptyRow(DEDUCTION_TYPES[0])]);
+                    }}
+                    accentClass="text-rose-600"
+                />
+            </div>
+
+            {/* 4. COMPACT BILLING AUDIT TRAIL */}
+            <div className="bg-white border border-gray-300 rounded-lg overflow-hidden shadow-sm">
+                <div className="px-4 py-2.5 border-b border-gray-200 bg-gray-100 flex items-center gap-2">
+                    <History size={14} className="text-slate-500" />
+                    <span className="text-xs font-bold text-slate-700 uppercase">Financial Revision History</span>
+                </div>
+                <div className="p-3 space-y-1.5 max-h-36 overflow-y-auto text-xs">
+                    {financeLogs.length === 0 ? (
+                        <div className="text-gray-400 italic">No financial revisions logged yet.</div>
+                    ) : (
+                        financeLogs.map((log) => (
+                            <div key={log.id} className="flex gap-3">
+                                <span className="font-mono text-gray-500 shrink-0">
+                                    {formatIsoToTms(log.timestamp)}
+                                </span>
+                                <span className="font-bold text-slate-800">{log.action}:</span>
+                                <span className="text-gray-600 truncate">{log.details}</span>
+                            </div>
+                        ))
+                    )}
                 </div>
             </div>
         </div>

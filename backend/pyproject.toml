@@ -4,15 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tms-backend"
-version = "0.1.0"
-description = "TMS backend API"
+version = "0.2.0"
+description = "Transportation Management System Backend API"
 requires-python = ">=3.10"
 dependencies = [
-    "fastapi",
-    "uvicorn[standard]",
-    "sqlalchemy",
-    "pydantic",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "sqlalchemy>=2.0.0",
+    "pydantic>=2.7.0",
+    "python-dotenv>=1.0.0",
 ]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
 
 [tool.uv]
 package = false

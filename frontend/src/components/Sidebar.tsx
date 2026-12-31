@@ -1,61 +1,91 @@
-import { Truck, Calendar, Settings, FileText, PieChart } from 'lucide-react';
+import { Truck, Calendar, Settings, FileText, Database, Sun, Moon } from 'lucide-react';
+import type { NavPage } from '../App';
+import { useTheme } from '../utils/theme';
 
 interface SidebarProps {
-  activePage: string;
-  onNavigate: (page: string) => void;
+    activePage: NavPage;
+    onNavigate: (page: NavPage) => void;
 }
 
 export function Sidebar({ activePage, onNavigate }: SidebarProps) {
+    const { resolved, toggleQuickTheme } = useTheme();
 
-  const getButtonClass = (pageName: string) => {
-    const isActive = activePage === pageName;
-    return `w-12 h-12 flex items-center justify-center rounded-xl transition-all cursor-pointer mb-3 ${isActive
-        ? 'bg-[#0052cc] text-white shadow-lg shadow-blue-900/20'
-        : 'text-[#6B778C] hover:bg-white hover:text-[#0052cc] hover:shadow-sm'
-      }`;
-  };
+    const getButtonClass = (pageName: NavPage) => {
+        const isActive = activePage === pageName;
+        return `w-12 h-12 flex items-center justify-center rounded-xl transition-all cursor-pointer mb-2.5 ${
+            isActive
+                ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/25'
+                : 'text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-800 hover:text-blue-600 dark:hover:text-blue-400 hover:shadow-sm'
+        }`;
+    };
 
-  return (
-    <div className="w-[72px] bg-[#F4F5F7] flex flex-col items-center py-6 h-full border-r border-gray-300 shrink-0 z-50">
+    return (
+        <div className="w-[72px] bg-slate-100 dark:bg-[#0f131a] flex flex-col items-center py-5 h-full border-r border-slate-300 dark:border-[#242b38] shrink-0 z-50 select-none">
+            <div
+                className="mb-7 p-2.5 bg-blue-600 text-white rounded-xl shadow-md"
+                title="EuroTMS — Transport Management System"
+            >
+                <Truck size={24} strokeWidth={2.4} />
+            </div>
 
-      <div className="mb-8 p-2.5 bg-blue-100 rounded-xl text-[#0052cc] shadow-sm">
-        <Truck size={24} strokeWidth={2.5} />
-      </div>
+            <nav className="flex-1 w-full flex flex-col items-center">
+                <button
+                    type="button"
+                    onClick={() => onNavigate('ORDER_ENTRY')}
+                    className={getButtonClass('ORDER_ENTRY')}
+                    title="Order Entry"
+                >
+                    <FileText size={22} strokeWidth={2.2} />
+                </button>
 
-      <nav className="flex-1 w-full flex flex-col items-center">
+                <button
+                    type="button"
+                    onClick={() => onNavigate('DISPATCH_BOARD')}
+                    className={getButtonClass('DISPATCH_BOARD')}
+                    title="Order Planning & Dispatch Board"
+                >
+                    <Calendar size={22} strokeWidth={2.2} />
+                </button>
 
-        <button
-          onClick={() => onNavigate('ORDER_ENTRY')}
-          className={getButtonClass('ORDER_ENTRY')}
-          title="Order Entry"
-        >
-          <FileText size={22} strokeWidth={2.5} />
-        </button>
+                <button
+                    type="button"
+                    onClick={() => onNavigate('RESOURCES')}
+                    className={getButtonClass('RESOURCES')}
+                    title="Master Resources & Fleet"
+                >
+                    <Database size={22} strokeWidth={2.2} />
+                </button>
+            </nav>
 
-        <button
-          onClick={() => onNavigate('DispatchBoard')}
-          className={getButtonClass('DispatchBoard')}
-          title="Dispatch Board"
-        >
-          <Calendar size={22} strokeWidth={2.5} />
-        </button>
+            <div className="mt-auto flex flex-col gap-3 items-center">
+                <button
+                    type="button"
+                    onClick={toggleQuickTheme}
+                    title={resolved === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme'}
+                    className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-600 dark:text-amber-300 hover:bg-white dark:hover:bg-slate-800 transition-colors"
+                >
+                    {resolved === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
+                    <span className="tms-sr-only">
+                        {resolved === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                    </span>
+                </button>
 
-        <button
-          onClick={() => onNavigate('RESOURCES')}
-          className={getButtonClass('RESOURCES')}
-          title="Resurces Board"
-        >
-          <PieChart size={22} strokeWidth={2.5} />
-        </button>
+                <button
+                    type="button"
+                    onClick={() => onNavigate('SETTINGS')}
+                    className={getButtonClass('SETTINGS')}
+                    title="Settings"
+                >
+                    <Settings size={22} strokeWidth={2.2} />
+                </button>
 
-      </nav>
-
-      <div className="mt-auto flex flex-col gap-4 items-center mb-2">
-        <button className="text-[#6B778C] hover:text-[#172b4d] transition-colors">
-          <Settings size={24} />
-        </button>
-        <div className="w-9 h-9 bg-gray-300 rounded-full border-2 border-white shadow-sm"></div>
-      </div>
-    </div>
-  );
+                <div
+                    title="Logged in: Admin"
+                    className="w-9 h-9 bg-blue-600 text-white text-xs font-bold flex items-center justify-center rounded-full border-2 border-white dark:border-slate-700 shadow-sm"
+                >
+                    AD
+                </div>
+            </div>
+        </div>
+    );
 }

@@ -1,533 +1,772 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-   Plus, ArrowUp, ArrowDown, Trash2, Split,
-   Search, Phone, Mail, X
+    Plus, ArrowUp, ArrowDown, Trash2, Split,
+    Search, Phone, Mail, X, BookmarkPlus,
 } from 'lucide-react';
 import { LocationSearchModal } from './modals/LocationSearchModal';
+import { api } from '../services/api';
 import { processDateShortcut, processTimeShortcut } from '../utils/scheduleShortcuts';
 
-interface Reference { id: number; type: string; value: string; units: string; }
-interface Comment { id: number; type: string; text: string; }
+export interface StopReference {
+    id: number;
+    type: string;
+    value: string;
+    units: string;
+}
 
-interface StopItem {
-   id: number;
-   sequence: number;
-   type: any;
-   name: string;
-   address: string;
-   address2: string;
-   city: string;
-   state: string;
-   zip: string;
-   splitPairId?: number;
-   contactName: string;
-   phone: string;
-   email: string;
-   dateFrom: string;
-   timeFrom: string;
-   dateTill: string;
-   timeTill: string;
-   status: 'PENDING' | 'DONE';
-   miles: number;
-   isStrict: boolean;
-   refs: Reference[];
-   comments: Comment[];
-   notes?: string;
+export interface StopComment {
+    id: number;
+    type: string;
+    text: string;
+}
+
+export interface StopItem {
+    id: number;
+    dbId?: number;
+    sequence: number;
+    type: string;
+    name: string;
+    address: string;
+    address2: string;
+    country: string;
+    city: string;
+    state: string;
+    zip: string;
+    latitude?: number | null;
+    longitude?: number | null;
+    saveToFrequent?: boolean;
+    splitPairId?: number;
+    contactName: string;
+    phone: string;
+    email: string;
+    dateFrom: string;
+    timeFrom: string;
+    dateTill: string;
+    timeTill: string;
+    status: 'PENDING' | 'ARRIVED' | 'DONE';
+    miles: number; // stores distance in km (kept property name for prop compatibility)
+    isStrict: boolean;
+    refs: StopReference[];
+    comments: StopComment[];
+    notes?: string;
+    actualIn?: string | null;
+    actualOut?: string | null;
+}
+
+const EU_COUNTRIES = ['RO', 'DE', 'AT', 'HU', 'IT', 'FR', 'PL', 'NL', 'BE', 'ES', 'CZ', 'BG', 'SK', 'SI', 'CH'];
+
+function computeRoadKm(lat1?: number | null, lon1?: number | null, lat2?: number | null, lon2?: number | null): number {
+    if (lat1 == null || lon1 == null || lat2 == null || lon2 == null) return 0;
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const R = 6371;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    const straight = 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return Math.round(straight * 1.2 * 10) / 10;
+}
+
+function recalculateRouteKm(items: StopItem[]): StopItem[] {
+    return items.map((stop, idx) => {
+        if (idx === 0) return { ...stop, sequence: 1, miles: 0 };
+        const prev = items[idx - 1];
+        const computed = computeRoadKm(prev.latitude, prev.longitude, stop.latitude, stop.longitude);
+        return {
+            ...stop,
+            sequence: idx + 1,
+            miles: computed > 0 ? computed : stop.miles,
+        };
+    });
 }
 
 interface StopsTabProps {
-   mode: string;
-   stops: StopItem[];
-   setStops: (stops: StopItem[]) => void;
+    mode: string;
+    stops: StopItem[];
+    setStops: (stops: StopItem[]) => void;
 }
 
 export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
-   const isEditing = mode !== 'VIEW';
+    const isEditing = mode === 'EDIT' || mode === 'CREATE';
 
-   const [selectedId, setSelectedId] = useState<number>(stops[0]?.id || 1);
-   const [isLocModalOpen, setLocModalOpen] = useState(false);
+    const [selectedId, setSelectedId] = useState<number>(stops[0]?.id || 1);
+    const [isLocModalOpen, setLocModalOpen] = useState(false);
+    const [postalHint, setPostalHint] = useState('');
 
-   const currentStop = stops.find(s => s.id === selectedId) || stops[0];
+    useEffect(() => {
+        if (stops.length > 0 && !stops.some((s) => s.id === selectedId)) {
+            setSelectedId(stops[0].id);
+        }
+    }, [stops, selectedId]);
 
-   const updateField = (field: keyof StopItem, value: any) => {
-      const newStops = stops.map(s =>
-         s.id === currentStop.id ? { ...s, [field]: value } : s
-      );
-      setStops(newStops);
-   };
+    const currentStop = stops.find((s) => s.id === selectedId) || stops[0];
 
-   const handleDateShortcut = (field: 'dateFrom' | 'dateTill', raw: string) => {
-      updateField(field, processDateShortcut(raw));
-   };
+    const updateStopPatch = (patch: Partial<StopItem>, recomputeDist = false) => {
+        if (!currentStop) return;
+        const next = stops.map((s) => (s.id === currentStop.id ? { ...s, ...patch } : s));
+        setStops(recomputeDist ? recalculateRouteKm(next) : next);
+    };
 
-   const handleTimeShortcut = (field: 'timeFrom' | 'timeTill', raw: string) => {
-      updateField(field, processTimeShortcut(raw));
-   };
+    const updateField = (field: keyof StopItem, value: any) => {
+        updateStopPatch({ [field]: value });
+    };
 
-   const handleLocationSelect = (loc: any) => {
-      const newStops = stops.map(s => s.id === currentStop.id ? {
-         ...s,
-         name: loc.name,
-         address: loc.address,
-         city: loc.city,
-         state: loc.state,
-         zip: loc.zip_code
-      } : s);
-      setStops(newStops);
-   };
+    const handlePostalBlur = async () => {
+        if (!currentStop || !isEditing) return;
+        const zip = (currentStop.zip || '').trim();
+        const country = (currentStop.country || 'RO').trim().toUpperCase();
+        if (!zip) return;
 
-   const toggleStrict = () => {
-      updateField('isStrict', !currentStop.isStrict);
-   };
+        try {
+            const res = await api.lookupPostalCode(country, zip);
+            if (res.found) {
+                updateStopPatch(
+                    {
+                        country,
+                        city: res.city || currentStop.city,
+                        latitude: res.latitude ?? currentStop.latitude,
+                        longitude: res.longitude ?? currentStop.longitude,
+                    },
+                    true
+                );
+                setPostalHint(`Resolved ${country}-${zip} → ${res.city}`);
+                setTimeout(() => setPostalHint(''), 3000);
+            }
+        } catch {
+            // silent fallback if offline
+        }
+    };
 
-   const handleDeleteStop = () => {
-      if (stops.length <= 2) {
-         alert("Cannot delete stop. Minimum 2 stops required.");
-         return;
-      }
-      const pairId = currentStop.splitPairId;
-      const filtered = stops.filter((s) => {
-         if (s.id === currentStop.id) return false;
-         if (pairId != null && s.splitPairId === pairId) return false;
-         return true;
-      });
-      const seq = resequenceStops(filtered);
-      setStops(seq);
-      setSelectedId(seq[0]?.id ?? selectedId);
-   };
+    const handleLocationSelect = (loc: any) => {
+        if (!currentStop) return;
+        updateStopPatch(
+            {
+                name: loc.name,
+                address: loc.address,
+                country: loc.country || 'RO',
+                city: loc.city,
+                state: '',
+                zip: loc.zip_code,
+                latitude: loc.latitude ?? null,
+                longitude: loc.longitude ?? null,
+                saveToFrequent: false,
+            },
+            true
+        );
+    };
 
-   const makeEmptyStop = (sequence: number, type: string, splitPairId?: number): StopItem => ({
-      id: Date.now() + Math.floor(Math.random() * 1000),
-      sequence,
-      type,
-      name: '',
-      address: '',
-      address2: '',
-      city: '',
-      state: '',
-      zip: '',
-      splitPairId,
-      contactName: '',
-      phone: '',
-      email: '',
-      dateFrom: '',
-      timeFrom: '',
-      dateTill: '',
-      timeTill: '',
-      status: 'PENDING',
-      miles: 0,
-      isStrict: false,
-      refs: [],
-      comments: [],
-      notes: '',
-   });
+    const makeEmptyStop = (sequence: number, type: string, splitPairId?: number): StopItem => ({
+        id: Date.now() + Math.floor(Math.random() * 10000),
+        dbId: undefined,
+        sequence,
+        type,
+        name: '',
+        address: '',
+        address2: '',
+        country: 'RO',
+        city: '',
+        state: '',
+        zip: '',
+        latitude: null,
+        longitude: null,
+        saveToFrequent: false,
+        splitPairId,
+        contactName: '',
+        phone: '',
+        email: '',
+        dateFrom: '',
+        timeFrom: '',
+        dateTill: '',
+        timeTill: '',
+        status: 'PENDING',
+        miles: 0,
+        isStrict: false,
+        refs: [],
+        comments: [],
+        notes: '',
+        actualIn: null,
+        actualOut: null,
+    });
 
-   const resequenceStops = (items: StopItem[]) =>
-      items.map((stop, idx) => ({ ...stop, sequence: idx + 1 }));
+    const handleDeleteStop = () => {
+        if (!currentStop) return;
+        if (stops.length <= 2) {
+            alert('Minim 2 opriri obligatorii (1 PU și 1 DEL).');
+            return;
+        }
+        if (currentStop.actualIn || currentStop.actualOut) {
+            alert('Nu puteți șterge o oprire cu timpi reali (Actual In/Out) înregistrați.');
+            return;
+        }
+        const pairId = currentStop.splitPairId;
+        const filtered = stops.filter((s) => {
+            if (s.id === currentStop.id) return false;
+            if (pairId != null && s.splitPairId === pairId) return false;
+            return true;
+        });
+        if (filtered.length < 2) return;
+        filtered[0] = { ...filtered[0], type: 'PU' };
+        filtered[filtered.length - 1] = { ...filtered[filtered.length - 1], type: 'DEL' };
+        const seq = recalculateRouteKm(filtered);
+        setStops(seq);
+        setSelectedId(seq[0]?.id ?? selectedId);
+    };
 
-   const handleAddBelow = () => {
-      const idx = stops.findIndex(s => s.id === currentStop.id);
-      if (idx < 0) return;
-      const inserted = makeEmptyStop(idx + 2, 'DEL');
-      const next = resequenceStops([...stops.slice(0, idx + 1), inserted, ...stops.slice(idx + 1)]);
-      setStops(next);
-      setSelectedId(inserted.id);
-   };
+    const handleAddBelow = () => {
+        if (!currentStop) return;
+        const idx = stops.findIndex((s) => s.id === currentStop.id);
+        if (idx < 0) return;
+        const inserted = makeEmptyStop(idx + 2, 'DEL');
+        const next = [...stops.slice(0, idx + 1), inserted, ...stops.slice(idx + 1)];
+        const seq = recalculateRouteKm(next);
+        setStops(seq);
+        setSelectedId(inserted.id);
+    };
 
-   const handleAddAbove = () => {
-      const idx = stops.findIndex(s => s.id === currentStop.id);
-      if (idx < 0) return;
-      const inserted = makeEmptyStop(idx + 1, 'PU');
-      const next = resequenceStops([...stops.slice(0, idx), inserted, ...stops.slice(idx)]);
-      setStops(next);
-      setSelectedId(inserted.id);
-   };
+    const handleAddAbove = () => {
+        if (!currentStop) return;
+        const idx = stops.findIndex((s) => s.id === currentStop.id);
+        if (idx < 0) return;
+        const inserted = makeEmptyStop(idx + 1, 'PU');
+        const next = recalculateRouteKm([...stops.slice(0, idx), inserted, ...stops.slice(idx)]);
+        setStops(next);
+        setSelectedId(inserted.id);
+    };
 
-   const handleMove = (direction: 'up' | 'down') => {
-      const idx = stops.findIndex(s => s.id === currentStop.id);
-      if (idx < 0) return;
-      if (direction === 'up' && idx === 0) return;
-      if (direction === 'down' && idx === stops.length - 1) return;
-      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-      const next = [...stops];
-      const [moved] = next.splice(idx, 1);
-      next.splice(targetIdx, 0, moved);
-      setStops(resequenceStops(next));
-   };
+    const handleMove = (direction: 'up' | 'down') => {
+        if (!currentStop) return;
+        const idx = stops.findIndex((s) => s.id === currentStop.id);
+        if (idx < 0) return;
+        if (direction === 'up' && idx === 0) return;
+        if (direction === 'down' && idx === stops.length - 1) return;
+        const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+        const next = [...stops];
+        const [moved] = next.splice(idx, 1);
+        next.splice(targetIdx, 0, moved);
 
-   const handleSplitLoad = () => {
-      const idx = stops.findIndex(s => s.id === currentStop.id);
-      if (idx < 0) return;
-      const pairId = Date.now();
-      const splitPu = makeEmptyStop(idx + 1, 'SPLIT-PU', pairId);
-      const splitDrop = makeEmptyStop(idx + 2, 'SPLIT-DROP', pairId);
-      const next = resequenceStops([
-         ...stops.slice(0, idx + 1),
-         splitPu,
-         splitDrop,
-         ...stops.slice(idx + 1),
-      ]);
-      setStops(next);
-      setSelectedId(splitPu.id);
-   };
+        if (next[0].type !== 'PU' || next[next.length - 1].type !== 'DEL') {
+            alert('Ruta trebuie să înceapă cu Pickup (PU) și să se încheie cu Delivery (DEL).');
+            return;
+        }
+        setStops(recalculateRouteKm(next));
+    };
 
+    const handleSplitLoad = () => {
+        if (!currentStop) return;
+        const idx = stops.findIndex((s) => s.id === currentStop.id);
+        if (idx < 0) return;
+        const pairId = Date.now();
+        const insertAfterIdx = idx === stops.length - 1 ? stops.length - 2 : idx;
+        const splitDrop = makeEmptyStop(insertAfterIdx + 2, 'SPLIT-DROP', pairId);
+        const splitPu = makeEmptyStop(insertAfterIdx + 3, 'SPLIT-PU', pairId);
+        const next = recalculateRouteKm([
+            ...stops.slice(0, insertAfterIdx + 1),
+            splitDrop,
+            splitPu,
+            ...stops.slice(insertAfterIdx + 1),
+        ]);
+        setStops(next);
+        setSelectedId(splitDrop.id);
+    };
 
-   const addRef = () => {
-      const newRef = { id: Math.random(), type: '', value: '', units: '' };
-      updateField('refs', [...(currentStop.refs || []), newRef]);
-   };
+    const addRef = () =>
+        updateField('refs', [...(currentStop.refs || []), { id: Date.now() + Math.random(), type: 'CMR #', value: '', units: '' }]);
+    const deleteRef = (refId: number) =>
+        updateField('refs', (currentStop.refs || []).filter((r) => r.id !== refId));
+    const updateRefField = (refId: number, field: keyof StopReference, val: string) =>
+        updateField('refs', (currentStop.refs || []).map((r) => (r.id === refId ? { ...r, [field]: val } : r)));
 
-   const deleteRef = (refId: number) => {
-      updateField('refs', currentStop.refs.filter(r => r.id !== refId));
-   };
+    const addComment = () =>
+        updateField('comments', [...(currentStop.comments || []), { id: Date.now() + Math.random(), type: 'Driver Note', text: '' }]);
+    const deleteComment = (commId: number) =>
+        updateField('comments', (currentStop.comments || []).filter((c) => c.id !== commId));
+    const updateCommentField = (commId: number, field: keyof StopComment, val: string) =>
+        updateField('comments', (currentStop.comments || []).map((c) => (c.id === commId ? { ...c, [field]: val } : c)));
 
-   const updateRefField = (refId: number, field: keyof Reference, val: string) => {
-      const newRefs = currentStop.refs.map(r => r.id === refId ? { ...r, [field]: val } : r);
-      updateField('refs', newRefs);
-   };
+    const sectionTitle = 'text-[11px] text-slate-500 font-bold uppercase tracking-wider mb-1.5 block';
+    const inputClass =
+        'h-9 px-2.5 border border-gray-300 bg-white rounded-md text-xs font-semibold text-slate-900 focus:border-blue-600 focus:ring-1 focus:ring-blue-200 outline-none disabled:bg-gray-100 disabled:text-gray-600 transition-colors w-full';
+    const toolBtnBase =
+        'flex items-center justify-center gap-1.5 h-8 px-2 text-xs font-bold border rounded-md shadow-sm transition-all cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed';
+    const addTableBtn =
+        'flex items-center gap-1 px-2.5 py-1 bg-white border border-gray-300 rounded text-[11px] font-bold text-blue-600 hover:bg-blue-50 transition-all disabled:opacity-45';
+    const strictInputClass = `${inputClass} ${
+        currentStop?.isStrict ? 'border-red-500 bg-red-50/70 text-red-800' : ''
+    }`;
 
-   const addComment = () => {
-      const newComm = { id: Math.random(), type: 'Driver Note', text: '' };
-      updateField('comments', [...(currentStop.comments || []), newComm]);
-   };
+    if (!currentStop) return <div className="p-4 text-red-500">No stop selected.</div>;
 
-   const deleteComment = (commId: number) => {
-      updateField('comments', currentStop.comments.filter(c => c.id !== commId));
-   };
+    const isFirstStop = currentStop.sequence === 1;
+    const isLastStop = currentStop.sequence === stops.length;
+    const totalRouteKm = stops.reduce((acc, s) => acc + (Number(s.miles) || 0), 0).toFixed(1);
 
-   const updateCommentField = (commId: number, field: keyof Comment, val: string) => {
-      const newComms = currentStop.comments.map(c => c.id === commId ? { ...c, [field]: val } : c);
-      updateField('comments', newComms);
-   };
+    return (
+        <div className="flex h-full border-t border-gray-300">
+            {/* LEFT ROUTE LIST */}
+            <div className="w-[410px] border-r border-gray-300 bg-gray-50 flex flex-col shrink-0">
+                <div className="border-b border-gray-300 px-4 py-2.5 flex justify-between items-center shrink-0">
+                    <h2 className="text-sm font-bold text-slate-800">Route Itinerary ({stops.length})</h2>
+                    <span className="text-xs font-bold px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300">
+                        Total: {totalRouteKm} km
+                    </span>
+                </div>
 
-   const labelClass = "block text-[11px] text-[#5e6c84] font-bold uppercase tracking-wider mb-1";
-   const inputClass = "h-9 px-2 border border-gray-400 bg-white rounded-[3px] text-sm font-bold text-[#172b4d] focus:border-[#0052cc] focus:ring-1 focus:ring-blue-200 outline-none disabled:bg-[#f0f2f5] disabled:text-gray-700 disabled:border-gray-300 transition-colors w-full";
-   const toolBtnBase = "flex items-center justify-center gap-1.5 py-1.5 px-1 text-[11px] font-bold border rounded shadow-sm transition-all cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed";
-   const addTableBtn = "flex items-center gap-1 px-2 py-1 bg-white border border-gray-400 rounded text-[10px] font-bold text-[#0052cc] hover:bg-blue-50 transition-all disabled:opacity-50 disabled:bg-gray-100";
-   const strictInputClass = `${inputClass} ${currentStop?.isStrict ? 'border-red-500 bg-red-50 disabled:border-red-500 disabled:bg-red-50 disabled:text-red-700' : ''}`;
+                <div className="p-2.5 border-b border-gray-300 bg-white grid grid-cols-3 gap-1.5 shadow-sm">
+                    <button type="button" disabled={!isEditing} onClick={handleAddAbove} className={`${toolBtnBase} bg-white text-emerald-700 border-gray-300 hover:bg-emerald-50 hover:border-emerald-300 disabled:opacity-35`}>
+                        <Plus size={13} /> Above
+                    </button>
+                    <button type="button" disabled={!isEditing || isFirstStop} onClick={() => handleMove('up')} className={`${toolBtnBase} bg-white text-blue-700 border-gray-300 hover:bg-blue-50 hover:border-blue-300 disabled:opacity-35`}>
+                        <ArrowUp size={13} /> Up
+                    </button>
+                    <button type="button" disabled={!isEditing} onClick={handleSplitLoad} className={`${toolBtnBase} bg-white text-amber-700 border-gray-300 hover:bg-amber-50 hover:border-amber-300 disabled:opacity-35`}>
+                        <Split size={13} /> Split
+                    </button>
+                    <button type="button" disabled={!isEditing} onClick={handleAddBelow} className={`${toolBtnBase} bg-white text-emerald-700 border-gray-300 hover:bg-emerald-50 hover:border-emerald-300 disabled:opacity-35`}>
+                        <Plus size={13} /> Below
+                    </button>
+                    <button type="button" disabled={!isEditing || isLastStop} onClick={() => handleMove('down')} className={`${toolBtnBase} bg-white text-blue-700 border-gray-300 hover:bg-blue-50 hover:border-blue-300 disabled:opacity-35`}>
+                        <ArrowDown size={13} /> Down
+                    </button>
+                    <button type="button" disabled={!isEditing} onClick={handleDeleteStop} className={`${toolBtnBase} bg-white text-red-600 border-gray-300 hover:bg-red-50 hover:border-red-300 disabled:opacity-35`}>
+                        <Trash2 size={13} /> Delete
+                    </button>
+                </div>
 
-   if (!currentStop) return <div className="p-4 text-red-500">No stop selected or available.</div>;
+                <div className="overflow-y-auto p-3 space-y-2.5 flex-1">
+                    {stops.map((stop) => {
+                        const stopBadgeStatus = stop.actualOut
+                            ? 'CLEARED'
+                            : stop.actualIn
+                              ? 'ARRIVED'
+                              : 'PENDING';
+                        return (
+                            <div
+                                key={stop.id}
+                                onClick={() => setSelectedId(stop.id)}
+                                className={`relative p-3 rounded-md border cursor-pointer transition-all ${
+                                    currentStop.id === stop.id
+                                        ? 'bg-white border-blue-600 ring-1 ring-blue-600 shadow-md'
+                                        : 'bg-white border-gray-300 hover:border-gray-400'
+                                }`}
+                            >
+                                <div className="flex justify-between gap-2">
+                                    <div className="flex flex-col gap-0.5 overflow-hidden">
+                                        <div className="flex items-center gap-2 mb-0.5">
+                                            <span
+                                                className={`text-[10px] font-extrabold px-2 py-0.5 rounded text-white ${
+                                                    String(stop.type).includes('PU')
+                                                        ? 'bg-emerald-600'
+                                                        : 'bg-rose-600'
+                                                }`}
+                                            >
+                                                {stop.type} #{stop.sequence}
+                                            </span>
+                                            <span
+                                                className={`text-[10px] font-bold px-1.5 rounded border uppercase ${
+                                                    stopBadgeStatus === 'CLEARED'
+                                                        ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                                                        : stopBadgeStatus === 'ARRIVED'
+                                                          ? 'bg-blue-100 text-blue-800 border-blue-200'
+                                                          : 'bg-gray-100 text-gray-500 border-gray-200'
+                                                }`}
+                                            >
+                                                {stopBadgeStatus}
+                                            </span>
+                                            {stop.isStrict && (
+                                                <span className="text-[9px] font-bold px-1.5 rounded bg-red-100 text-red-700">
+                                                    FIX
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div className="font-bold text-slate-900 text-xs truncate">
+                                            {stop.country || 'RO'}-{stop.zip || '—'} {stop.city || 'Select City'}
+                                        </div>
+                                        <div className="text-[11px] text-gray-500 truncate">
+                                            {stop.name || stop.address || '—'}
+                                        </div>
+                                    </div>
 
-   return (
-      <div className="flex h-full border-t border-gray-300">
-
-         <div className="w-[450px] border-r border-gray-300 bg-[#f4f5f7] flex flex-col shrink-0">
-            <div className="bg-[#f4f5f7] border-b border-gray-300 px-4 py-3 shrink-0">
-               <h2 className="text-base font-bold text-[#172b4d] flex items-center gap-2">All stops</h2>
+                                    <div className="flex flex-col justify-between items-end text-right shrink-0">
+                                        <div className="text-xs font-semibold text-slate-800">
+                                            {stop.dateFrom} {stop.timeFrom}
+                                        </div>
+                                        <div className="text-[11px] font-bold text-slate-600 bg-gray-100 px-1.5 py-0.5 rounded border border-gray-200">
+                                            {stop.sequence === 1
+                                                ? 'Origin'
+                                                : stop.miles > 0
+                                                  ? `+${stop.miles} km`
+                                                  : '0 km'}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
             </div>
 
-            <div className="p-3 border-b border-gray-300 bg-white grid grid-cols-3 gap-2 shadow-sm z-10">
-               <div className="flex flex-col gap-2">
-                  <button disabled={!isEditing} onClick={handleAddAbove} className={`${toolBtnBase} bg-green-50 text-green-700 border-green-200 hover:bg-green-100`}><Plus size={14} strokeWidth={3} className="rotate-180" /> Add Above</button>
-                  <button disabled={!isEditing} onClick={handleAddBelow} className={`${toolBtnBase} bg-green-50 text-green-700 border-green-200 hover:bg-green-100`}><Plus size={14} strokeWidth={3} /> Add Below</button>
-               </div>
-               <div className="flex flex-col gap-2">
-                  <button disabled={!isEditing} onClick={() => handleMove('up')} className={`${toolBtnBase} bg-blue-50 text-[#0052cc] border-blue-200 hover:bg-blue-100`}><ArrowUp size={14} strokeWidth={2.5} /> Move Up</button>
-                  <button disabled={!isEditing} onClick={() => handleMove('down')} className={`${toolBtnBase} bg-blue-50 text-[#0052cc] border-blue-200 hover:bg-blue-100`}><ArrowDown size={14} strokeWidth={2.5} /> Move Down</button>
-               </div>
-               <div className="flex flex-col gap-2">
-                  <button disabled={!isEditing} onClick={handleSplitLoad} className={`${toolBtnBase} bg-orange-50 text-orange-700 border-orange-200 hover:bg-orange-100`}><Split size={14} strokeWidth={2.5} /> Split Load</button>
-                  <button disabled={!isEditing} onClick={handleDeleteStop} className={`${toolBtnBase} bg-red-50 text-red-600 border-red-200 hover:bg-red-100`}><Trash2 size={14} strokeWidth={2.5} /> Delete</button>
-               </div>
-            </div>
-
-            <div className="overflow-y-auto p-3 space-y-3 flex-1">
-               {stops.map((stop) => (
-                  <div
-                     key={stop.id}
-                     onClick={() => setSelectedId(stop.id)}
-                     className={`relative p-3 rounded border cursor-pointer transition-all ${selectedId === stop.id ? 'bg-white border-[#0052cc] ring-1 ring-[#0052cc] shadow-md' : 'bg-white border-gray-300 hover:border-gray-400 hover:shadow-sm'}`}
-                  >
-                     <div className="flex justify-between">
-                        <div className="flex flex-col gap-1 overflow-hidden">
-                           <div className="flex items-center gap-2 mb-1">
-                              <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded text-white ${String(stop.type).includes('PU') ? 'bg-green-600' : String(stop.type).includes('DEL') || String(stop.type).includes('DROP') ? 'bg-red-600' : 'bg-gray-600'}`}>{stop.type} #{stop.sequence}</span>
-                              <span className={`text-[10px] font-bold px-1.5 rounded border uppercase ${stop.status === 'DONE' ? 'bg-green-100 text-green-700 border-green-200' : 'bg-gray-100 text-gray-500 border-gray-200'}`}>{stop.status}</span>
-                           </div>
-                           <div className="font-bold text-[#172b4d] text-sm truncate" title={stop.name}>{stop.name}</div>
-                           <div className="text-xs text-gray-600 font-medium truncate">{stop.address}</div>
-                           <div className="text-xs text-gray-600 font-medium truncate">{stop.city}, {stop.state} {stop.zip}</div>
-                        </div>
-
-                        <div className="flex flex-col justify-between items-end text-right min-w-[80px]">
-                           <div className="flex flex-col gap-0.5">
-                              <div className="text-xs font-normal text-[#172b4d]">{stop.dateFrom} {stop.timeFrom}</div>
-                              <div className="text-xs font-normal text-gray-500">{stop.dateTill} {stop.timeTill}</div>
-                           </div>
-                           <div className="mt-2 text-[11px] font-bold text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded border border-gray-200">
-                              {stop.miles > 0 ? `${stop.miles} mi` : 'Start'}
-                           </div>
-                        </div>
-                     </div>
-                     <div className={`absolute left-0 top-0 bottom-0 w-1.5 rounded-l ${String(stop.type).includes('PU') ? 'bg-green-600' : String(stop.type).includes('DEL') || String(stop.type).includes('DROP') ? 'bg-red-600' : 'bg-gray-600'}`}></div>
-                  </div>
-               ))}
-            </div>
-         </div>
-
-         <div className="flex-1 bg-white overflow-y-auto flex flex-col relative">
-            <div className="sticky top-0 bg-[#f4f5f7] border-b border-gray-300 px-6 h-12 flex justify-between items-center shrink-0 z-20">
-               <h2 className="text-base font-bold text-[#172b4d] flex items-center gap-2">
-                  <span className={`text-white text-xs px-1.5 py-0.5 rounded ${String(currentStop.type).includes('PU') ? 'bg-green-600' : String(currentStop.type).includes('DEL') || String(currentStop.type).includes('DROP') ? 'bg-red-600' : 'bg-gray-600'}`}>{currentStop.type}</span>
-                  Stop #{currentStop.sequence} Details
-               </h2>
-               <div className="flex items-center gap-2">
-                  {isEditing && <span className="text-xs font-bold text-orange-600 bg-orange-50 px-2 py-1 rounded border border-orange-200 animate-pulse">EDITING</span>}
-               </div>
-            </div>
-
-            <div className="p-6 flex-1 overflow-y-auto space-y-6">
-
-               <div className="grid grid-cols-2 gap-8">
-
-                  <div className="flex gap-4">
-                     <div className="w-[150px]">
-                        <label className={labelClass}>Type</label>
+            {/* RIGHT COMPACT STOP DETAILS */}
+            <div className="flex-1 bg-white overflow-y-auto flex flex-col">
+                {/* Single-row top control bar (Type + Saved Hub Search + Strict Appt inline!) */}
+                <div className="sticky top-0 bg-gray-50 border-b border-gray-300 px-6 py-2.5 flex flex-wrap items-center justify-between gap-4 shrink-0 z-10">
+                    <div className="flex items-center gap-3">
+                        <span
+                            className={`text-white text-xs font-bold px-2 py-1 rounded ${
+                                String(currentStop.type).includes('PU') ? 'bg-emerald-600' : 'bg-rose-600'
+                            }`}
+                        >
+                            Stop #{currentStop.sequence}
+                        </span>
                         <select
-                           disabled={!isEditing}
-                           className={inputClass}
-                           value={currentStop.type}
-                           onChange={(e) => updateField('type', e.target.value)}
+                            disabled={!isEditing || isFirstStop || isLastStop}
+                            className="h-9 px-2.5 border border-gray-300 rounded-md text-xs font-bold bg-white w-36"
+                            value={currentStop.type}
+                            onChange={(e) => updateField('type', e.target.value)}
                         >
-                           <option value="PU">Pickup</option>
-                           <option value="DEL">Delivery</option>
-                           <option value="SPLIT-PU">Split Pickup</option>
-                           <option value="SPLIT-DROP">Split Drop</option>
+                            <option value="PU">Pickup (PU)</option>
+                            <option value="DEL">Delivery (DEL)</option>
+                            <option value="SPLIT-PU">Split Pickup</option>
+                            <option value="SPLIT-DROP">Split Drop</option>
                         </select>
-                     </div>
-                     <div className="flex-1">
-                        <label className={labelClass}>&nbsp;</label>
+
                         <button
-                           disabled={!isEditing}
-                           onClick={() => setLocModalOpen(true)}
-                           className="h-9 px-4 flex items-center gap-2 bg-white border border-gray-400 rounded text-sm font-bold text-[#172b4d] hover:bg-blue-50 hover:border-[#0052cc] transition-all disabled:opacity-50 disabled:bg-gray-50 w-full justify-center"
+                            type="button"
+                            disabled={!isEditing}
+                            onClick={() => setLocModalOpen(true)}
+                            className="h-9 px-3.5 flex items-center gap-2 bg-white border border-gray-300 rounded-md text-xs font-bold text-slate-800 hover:border-blue-600 hover:text-blue-600 transition-colors disabled:opacity-50"
                         >
-                           <Search size={16} strokeWidth={2.5} /> Search Location
+                            <Search size={14} /> Frequent Hubs
                         </button>
-                     </div>
-                  </div>
+                    </div>
 
-                  <div>
-                     <label className={`${labelClass} cursor-pointer`} onClick={() => isEditing && toggleStrict()}>Strict Appt</label>
-                     <div className="h-9 flex items-center">
-                        <div className="flex items-center gap-3">
-                           <div
-                              className={`w-10 h-5 rounded-full relative cursor-pointer transition-colors border ${currentStop.isStrict ? 'bg-red-600 border-red-700' : 'bg-gray-300 border-gray-400'} ${!isEditing ? 'opacity-50 cursor-not-allowed' : ''}`}
-                              onClick={() => isEditing && toggleStrict()}
-                           >
-                              <div className={`absolute top-0.5 left-0.5 w-3.5 h-3.5 bg-white rounded-full shadow-sm transition-transform ${currentStop.isStrict ? 'translate-x-5' : ''}`}></div>
-                           </div>
-                           <span className={`text-xs font-bold ${currentStop.isStrict ? 'text-red-600' : 'text-gray-400'}`}>{currentStop.isStrict ? 'ON' : 'OFF'}</span>
+                    <div className="flex items-center gap-5">
+                        {isEditing && (
+                            <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={!!currentStop.saveToFrequent}
+                                    onChange={(e) => updateField('saveToFrequent', e.target.checked)}
+                                    className="rounded"
+                                />
+                                <BookmarkPlus size={14} className="text-blue-600" />
+                                Save to Frequent Hubs
+                            </label>
+                        )}
+
+                        <div
+                            className={`flex items-center gap-2 select-none ${isEditing ? 'cursor-pointer' : 'opacity-60'}`}
+                            onClick={() => isEditing && updateField('isStrict', !currentStop.isStrict)}
+                        >
+                            <span className="text-xs font-bold uppercase text-slate-600">Strict Appt</span>
+                            <div
+                                className={`w-9 h-5 rounded-full relative transition-colors border ${
+                                    currentStop.isStrict ? 'bg-red-600 border-red-700' : 'bg-gray-300 border-gray-400'
+                                }`}
+                            >
+                                <div
+                                    className={`absolute top-0.5 left-0.5 w-3.5 h-3.5 bg-white rounded-full shadow-sm transition-transform ${
+                                        currentStop.isStrict ? 'translate-x-4' : ''
+                                    }`}
+                                />
+                            </div>
                         </div>
-                     </div>
-                  </div>
+                    </div>
+                </div>
 
-                  <div>
-                     <label className={labelClass}>Location Name</label>
-                     <input
-                        disabled={!isEditing}
-                        type="text"
-                        className={inputClass}
-                        value={currentStop.name}
-                        onChange={(e) => updateField('name', e.target.value)}
-                     />
-                  </div>
+                <div className="p-6 space-y-5">
+                    {/* COMPACT TWO-COLUMN ADDRESS & SCHEDULE (Placeholders instead of stacked field labels) */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        {/* Left: Compact European Address Block */}
+                        <div className="p-4 rounded-lg border border-gray-200 bg-gray-50/50 space-y-2.5">
+                            <div className="flex items-center justify-between">
+                                <span className={sectionTitle}>Location &amp; European Postal Address</span>
+                                {postalHint && (
+                                    <span className="text-[11px] font-bold text-emerald-600">{postalHint}</span>
+                                )}
+                            </div>
 
-                  <div>
-                     <label className={labelClass}>Scheduled Between</label>
-                     <div className="flex gap-4">
-                        <div className="flex-1 flex gap-1">
-                           <input
-                              type="text"
-                              className={strictInputClass}
-                              placeholder="dd/mm/yy"
-                              value={currentStop.dateFrom}
-                              onChange={(e) => updateField('dateFrom', e.target.value)}
-                              onBlur={(e) => handleDateShortcut('dateFrom', e.target.value)}
-                           />
-                           <input
-                              disabled={!isEditing}
-                              type="text"
-                              className={`${strictInputClass} w-20`}
-                              placeholder="Time"
-                              value={currentStop.timeFrom}
-                              onChange={(e) => updateField('timeFrom', e.target.value)}
-                              onBlur={(e) => handleTimeShortcut('timeFrom', e.target.value)}
-                           />
+                            {/* Country + Postal Code + City FIRST (Primary European workflow!) */}
+                            <div className="flex gap-2">
+                                <select
+                                    disabled={!isEditing}
+                                    value={currentStop.country || 'RO'}
+                                    onChange={(e) => updateField('country', e.target.value)}
+                                    aria-label="Country"
+                                    className={`${inputClass} w-20 font-mono text-center px-1`}
+                                >
+                                    {EU_COUNTRIES.map((c) => (
+                                        <option key={c} value={c}>
+                                            {c}
+                                        </option>
+                                    ))}
+                                </select>
+                                <input
+                                    disabled={!isEditing}
+                                    type="text"
+                                    placeholder="Postal Code *"
+                                    aria-label="Postal Code"
+                                    value={currentStop.zip}
+                                    onChange={(e) => updateField('zip', e.target.value)}
+                                    onBlur={handlePostalBlur}
+                                    onKeyDown={(e) => e.key === 'Enter' && handlePostalBlur()}
+                                    className={`${inputClass} w-32 font-mono`}
+                                />
+                                <input
+                                    disabled={!isEditing}
+                                    type="text"
+                                    placeholder="City *"
+                                    aria-label="City"
+                                    value={currentStop.city}
+                                    onChange={(e) => updateField('city', e.target.value)}
+                                    className={`${inputClass} flex-1`}
+                                />
+                            </div>
+
+                            <input
+                                disabled={!isEditing}
+                                type="text"
+                                placeholder="Location / Company Name (optional for one-off stops)"
+                                aria-label="Location Name"
+                                className={inputClass}
+                                value={currentStop.name}
+                                onChange={(e) => updateField('name', e.target.value)}
+                            />
+
+                            <div className="grid grid-cols-3 gap-2">
+                                <input
+                                    disabled={!isEditing}
+                                    type="text"
+                                    placeholder="Address 1 — Street & No. *"
+                                    aria-label="Address 1"
+                                    className={`${inputClass} col-span-2`}
+                                    value={currentStop.address}
+                                    onChange={(e) => updateField('address', e.target.value)}
+                                />
+                                <input
+                                    disabled={!isEditing}
+                                    type="text"
+                                    placeholder="Address 2 (Ramp/Gate)"
+                                    aria-label="Address 2"
+                                    className={inputClass}
+                                    value={currentStop.address2 || ''}
+                                    onChange={(e) => updateField('address2', e.target.value)}
+                                />
+                            </div>
                         </div>
-                        <div className="flex items-center text-gray-400 font-bold">-</div>
-                        <div className="flex-1 flex gap-1">
-                           <input
-                              type="text"
-                              className={strictInputClass}
-                              placeholder="dd/mm/yy"
-                              value={currentStop.dateTill}
-                              onChange={(e) => updateField('dateTill', e.target.value)}
-                              onBlur={(e) => handleDateShortcut('dateTill', e.target.value)}
-                           />
-                           <input
-                              disabled={!isEditing}
-                              type="text"
-                              className={`${strictInputClass} w-20`}
-                              placeholder="Time"
-                              value={currentStop.timeTill}
-                              onChange={(e) => updateField('timeTill', e.target.value)}
-                              onBlur={(e) => handleTimeShortcut('timeTill', e.target.value)}
-                           />
+
+                        {/* Right: Compact Schedule & Site Contact */}
+                        <div className="p-4 rounded-lg border border-gray-200 bg-gray-50/50 space-y-2.5">
+                            <span className={sectionTitle}>Time Window (dd/mm/yy HH:mm) &amp; Ramp Contact</span>
+
+                            <div className="flex items-center gap-2">
+                                <input
+                                    disabled={!isEditing}
+                                    type="text"
+                                    className={strictInputClass}
+                                    placeholder="From dd/mm/yy *"
+                                    value={currentStop.dateFrom}
+                                    onChange={(e) => updateField('dateFrom', e.target.value)}
+                                    onBlur={(e) => updateField('dateFrom', processDateShortcut(e.target.value))}
+                                />
+                                <input
+                                    disabled={!isEditing}
+                                    type="text"
+                                    className={`${strictInputClass} w-24`}
+                                    placeholder="HH:mm *"
+                                    value={currentStop.timeFrom}
+                                    onChange={(e) => updateField('timeFrom', e.target.value)}
+                                    onBlur={(e) => updateField('timeFrom', processTimeShortcut(e.target.value))}
+                                />
+                                <span className="text-gray-400 font-bold">→</span>
+                                <input
+                                    disabled={!isEditing}
+                                    type="text"
+                                    className={strictInputClass}
+                                    placeholder="Till dd/mm/yy"
+                                    value={currentStop.dateTill}
+                                    onChange={(e) => updateField('dateTill', e.target.value)}
+                                    onBlur={(e) => updateField('dateTill', processDateShortcut(e.target.value))}
+                                />
+                                <input
+                                    disabled={!isEditing}
+                                    type="text"
+                                    className={`${strictInputClass} w-24`}
+                                    placeholder="HH:mm"
+                                    value={currentStop.timeTill}
+                                    onChange={(e) => updateField('timeTill', e.target.value)}
+                                    onBlur={(e) => updateField('timeTill', processTimeShortcut(e.target.value))}
+                                />
+                            </div>
+
+                            <input
+                                disabled={!isEditing}
+                                type="text"
+                                placeholder="Contact Person / Ramp Office"
+                                className={inputClass}
+                                value={currentStop.contactName}
+                                onChange={(e) => updateField('contactName', e.target.value)}
+                            />
+
+                            <div className="grid grid-cols-2 gap-2">
+                                <div className="relative">
+                                    <input
+                                        disabled={!isEditing}
+                                        type="text"
+                                        placeholder="Phone (+40...)"
+                                        className={`${inputClass} pr-8`}
+                                        value={currentStop.phone}
+                                        onChange={(e) => updateField('phone', e.target.value)}
+                                    />
+                                    <Phone size={14} className="absolute right-2.5 top-2.5 text-gray-400" />
+                                </div>
+                                <div className="relative">
+                                    <input
+                                        disabled={!isEditing}
+                                        type="text"
+                                        placeholder="Email"
+                                        className={`${inputClass} pr-8`}
+                                        value={currentStop.email}
+                                        onChange={(e) => updateField('email', e.target.value)}
+                                    />
+                                    <Mail size={14} className="absolute right-2.5 top-2.5 text-gray-400" />
+                                </div>
+                            </div>
                         </div>
-                     </div>
-                  </div>
+                    </div>
 
-                  <div>
-                     <label className={labelClass}>Address 1</label>
-                     <input
-                        disabled={!isEditing}
-                        type="text"
-                        className={inputClass}
-                        value={currentStop.address}
-                        onChange={(e) => updateField('address', e.target.value)}
-                     />
-                  </div>
-
-                  <div>
-                     <label className={labelClass}>Contact Name</label>
-                     <input
-                        disabled={!isEditing}
-                        type="text"
-                        className={inputClass}
-                        value={currentStop.contactName}
-                        onChange={(e) => updateField('contactName', e.target.value)}
-                     />
-                  </div>
-
-                  <div>
-                     <label className={labelClass}>Address 2</label>
-                     <input
-                        disabled={!isEditing}
-                        type="text"
-                        className={inputClass}
-                        placeholder="Building/Dock..."
-                        value={currentStop.address2 || ''}
-                        onChange={(e) => updateField('address2', e.target.value)}
-                     />
-                  </div>
-
-                  <div className="flex gap-4">
-                     <div className="flex-1">
-                        <label className={labelClass}>Phone</label>
-                        <div className="relative">
-                           <input
-                              disabled={!isEditing}
-                              type="text"
-                              className={`${inputClass} pr-8`}
-                              value={currentStop.phone}
-                              onChange={(e) => updateField('phone', e.target.value)}
-                           />
-                           <Phone size={14} className="absolute right-2 top-2.5 text-gray-400" />
+                    {/* REFERENCES & INSTRUCTIONS TABLES */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-2">
+                        <div>
+                            <div className="flex justify-between items-center mb-2">
+                                <span className={sectionTitle}>Stop References (CMR / Pickup / Customs)</span>
+                                <button type="button" disabled={!isEditing} onClick={addRef} className={addTableBtn}>
+                                    <Plus size={12} /> Add Ref
+                                </button>
+                            </div>
+                            <div className="border border-gray-300 rounded-md overflow-hidden">
+                                <table className="w-full text-xs">
+                                    <thead className="bg-gray-100 font-bold text-gray-600 uppercase border-b border-gray-300">
+                                        <tr>
+                                            <th className="px-2.5 py-2 text-left border-r border-gray-300">Type</th>
+                                            <th className="px-2.5 py-2 text-left border-r border-gray-300">Reference #</th>
+                                            <th className="px-2.5 py-2 text-left border-r border-gray-300 w-24">Units</th>
+                                            <th className="w-8" />
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-200 bg-white">
+                                        {(currentStop.refs || []).map((r) => (
+                                            <tr key={r.id}>
+                                                <td className="p-0 border-r border-gray-200">
+                                                    <input
+                                                        disabled={!isEditing}
+                                                        placeholder="CMR #"
+                                                        className="w-full px-2.5 py-2 border-none bg-transparent outline-none font-medium"
+                                                        value={r.type}
+                                                        onChange={(e) => updateRefField(r.id, 'type', e.target.value)}
+                                                    />
+                                                </td>
+                                                <td className="p-0 border-r border-gray-200">
+                                                    <input
+                                                        disabled={!isEditing}
+                                                        placeholder="Value"
+                                                        className="w-full px-2.5 py-2 border-none bg-transparent outline-none font-bold"
+                                                        value={r.value}
+                                                        onChange={(e) => updateRefField(r.id, 'value', e.target.value)}
+                                                    />
+                                                </td>
+                                                <td className="p-0 border-r border-gray-200">
+                                                    <input
+                                                        disabled={!isEditing}
+                                                        placeholder="33 PAL"
+                                                        className="w-full px-2.5 py-2 border-none bg-transparent outline-none"
+                                                        value={r.units}
+                                                        onChange={(e) => updateRefField(r.id, 'units', e.target.value)}
+                                                    />
+                                                </td>
+                                                <td className="p-0 text-center">
+                                                    <button
+                                                        type="button"
+                                                        disabled={!isEditing}
+                                                        onClick={() => deleteRef(r.id)}
+                                                        className="text-gray-400 hover:text-red-600 disabled:opacity-0 p-1"
+                                                    >
+                                                        <X size={14} />
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
                         </div>
-                     </div>
-                     <div className="flex-1">
-                        <label className={labelClass}>Email</label>
-                        <div className="relative">
-                           <input
-                              disabled={!isEditing}
-                              type="text"
-                              className={`${inputClass} pr-8`}
-                              placeholder="email@example.com"
-                              value={currentStop.email}
-                              onChange={(e) => updateField('email', e.target.value)}
-                           />
-                           <Mail size={14} className="absolute right-2 top-2.5 text-gray-400" />
+
+                        <div>
+                            <div className="flex justify-between items-center mb-2">
+                                <span className={sectionTitle}>Ramp &amp; Driver Instructions</span>
+                                <button type="button" disabled={!isEditing} onClick={addComment} className={addTableBtn}>
+                                    <Plus size={12} /> Add Note
+                                </button>
+                            </div>
+                            <div className="border border-gray-300 rounded-md overflow-hidden">
+                                <table className="w-full text-xs">
+                                    <thead className="bg-gray-100 font-bold text-gray-600 uppercase border-b border-gray-300">
+                                        <tr>
+                                            <th className="px-2.5 py-2 text-left border-r border-gray-300 w-28">Audience</th>
+                                            <th className="px-2.5 py-2 text-left">Instruction</th>
+                                            <th className="w-8" />
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-200 bg-white">
+                                        {(currentStop.comments || []).map((c) => (
+                                            <tr key={c.id}>
+                                                <td className="p-0 border-r border-gray-200">
+                                                    <select
+                                                        disabled={!isEditing}
+                                                        className="w-full px-2 py-2 border-none bg-transparent outline-none font-semibold text-xs"
+                                                        value={c.type}
+                                                        onChange={(e) => updateCommentField(c.id, 'type', e.target.value)}
+                                                    >
+                                                        <option>Driver Note</option>
+                                                        <option>Internal</option>
+                                                        <option>Billing</option>
+                                                        <option>Customer</option>
+                                                    </select>
+                                                </td>
+                                                <td className="p-0 border-r border-gray-200">
+                                                    <input
+                                                        disabled={!isEditing}
+                                                        placeholder="Instruction text..."
+                                                        className="w-full px-2.5 py-2 border-none bg-transparent outline-none"
+                                                        value={c.text}
+                                                        onChange={(e) => updateCommentField(c.id, 'text', e.target.value)}
+                                                    />
+                                                </td>
+                                                <td className="p-0 text-center">
+                                                    <button
+                                                        type="button"
+                                                        disabled={!isEditing}
+                                                        onClick={() => deleteComment(c.id)}
+                                                        className="text-gray-400 hover:text-red-600 disabled:opacity-0 p-1"
+                                                    >
+                                                        <X size={14} />
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
                         </div>
-                     </div>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
-                     <div className="col-span-1">
-                        <label className={labelClass}>City</label>
-                        <input disabled={!isEditing} type="text" className={inputClass} value={currentStop.city} onChange={(e) => updateField('city', e.target.value)} />
-                     </div>
-                     <div className="col-span-1">
-                        <label className={labelClass}>State</label>
-                        <input disabled={!isEditing} type="text" className={inputClass} value={currentStop.state} onChange={(e) => updateField('state', e.target.value)} />
-                     </div>
-                     <div className="col-span-1">
-                        <label className={labelClass}>Zip</label>
-                        <input disabled={!isEditing} type="text" className={inputClass} value={currentStop.zip} onChange={(e) => updateField('zip', e.target.value)} />
-                     </div>
-                  </div>
-
-               </div>
-
-               <div className="grid grid-cols-2 gap-8 pt-6 border-t border-gray-300">
-                  <div>
-                     <div className="flex justify-between items-center mb-2">
-                        <label className={labelClass}>References & Freight</label>
-                        <button disabled={!isEditing} onClick={addRef} className={addTableBtn}><Plus size={12} strokeWidth={3} /> Add Ref</button>
-                     </div>
-                     <div className="border border-gray-400 rounded overflow-hidden">
-                        <table className="w-full text-xs">
-                           <thead className="bg-gray-100 font-bold text-gray-600 uppercase border-b border-gray-300">
-                              <tr>
-                                 <th className="px-2 py-1.5 text-left border-r border-gray-300">Type</th>
-                                 <th className="px-2 py-1.5 text-left border-r border-gray-300">Value</th>
-                                 <th className="px-2 py-1.5 text-left border-r border-gray-300">Units</th>
-                                 <th className="w-8"></th>
-                              </tr>
-                           </thead>
-                           <tbody className="divide-y divide-gray-200 bg-white">
-                              {currentStop.refs && currentStop.refs.map(r => (
-                                 <tr key={r.id}>
-                                    <td className="p-0 border-r border-gray-200"><input disabled={!isEditing} className="w-full px-2 py-1.5 border-none bg-transparent focus:ring-0 font-medium text-gray-800" value={r.type} onChange={(e) => updateRefField(r.id, 'type', e.target.value)} /></td>
-                                    <td className="p-0 border-r border-gray-200"><input disabled={!isEditing} className="w-full px-2 py-1.5 border-none bg-transparent focus:ring-0 font-bold text-gray-800" value={r.value} onChange={(e) => updateRefField(r.id, 'value', e.target.value)} /></td>
-                                    <td className="p-0 border-r border-gray-200"><input disabled={!isEditing} className="w-full px-2 py-1.5 border-none bg-transparent focus:ring-0 text-gray-800" value={r.units} onChange={(e) => updateRefField(r.id, 'units', e.target.value)} /></td>
-                                    <td className="p-0 text-center"><button disabled={!isEditing} onClick={() => deleteRef(r.id)} className="text-gray-400 hover:text-red-600 disabled:opacity-0 p-1"><X size={14} /></button></td>
-                                 </tr>
-                              ))}
-                           </tbody>
-                        </table>
-                     </div>
-                  </div>
-
-                  <div>
-                     <div className="flex justify-between items-center mb-2">
-                        <label className={labelClass}>Comments / Instructions</label>
-                        <button disabled={!isEditing} onClick={addComment} className={addTableBtn}><Plus size={12} strokeWidth={3} /> Add Comment</button>
-                     </div>
-                     <div className="border border-gray-400 rounded overflow-hidden">
-                        <table className="w-full text-xs">
-                           <thead className="bg-gray-100 font-bold text-gray-600 uppercase border-b border-gray-300">
-                              <tr><th className="px-2 py-1.5 text-left border-r border-gray-300 w-24">Type</th><th className="px-2 py-1.5 text-left">Note</th><th className="w-8"></th></tr>
-                           </thead>
-                           <tbody className="divide-y divide-gray-200 bg-white">
-                              {currentStop.comments && currentStop.comments.map(c => (
-                                 <tr key={c.id}>
-                                    <td className="p-0 border-r border-gray-200">
-                                       <select disabled={!isEditing} className="w-full px-1 py-1.5 border-none bg-transparent focus:ring-0 font-medium text-gray-800 text-[11px]" value={c.type} onChange={(e) => updateCommentField(c.id, 'type', e.target.value)}>
-                                          <option>Internal</option>
-                                          <option>Driver Note</option>
-                                          <option>Billing</option>
-                                          <option>Customer</option>
-                                          <option>Other</option>
-                                       </select>
-                                    </td>
-                                    <td className="p-0 border-r border-gray-200"><input disabled={!isEditing} className="w-full px-2 py-1.5 border-none bg-transparent focus:ring-0 text-gray-800" value={c.text} onChange={(e) => updateCommentField(c.id, 'text', e.target.value)} /></td>
-                                    <td className="p-0 text-center"><button disabled={!isEditing} onClick={() => deleteComment(c.id)} className="text-gray-400 hover:text-red-600 disabled:opacity-0 p-1"><X size={14} /></button></td>
-                                 </tr>
-                              ))}
-                           </tbody>
-                        </table>
-                     </div>
-                  </div>
-               </div>
+                    </div>
+                </div>
             </div>
-         </div>
 
-         <LocationSearchModal
-            isOpen={isLocModalOpen}
-            onClose={() => setLocModalOpen(false)}
-            onSelect={handleLocationSelect}
-         />
-      </div>
-   );
+            <LocationSearchModal
+                isOpen={isLocModalOpen}
+                onClose={() => setLocModalOpen(false)}
+                onSelect={handleLocationSelect}
+            />
+        </div>
+    );
 }

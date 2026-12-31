@@ -1,17 +1,33 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { StopsTab } from '../components/StopsTab';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { StopsTab, type StopItem } from '../components/StopsTab';
 import { GeneralTab, type GeneralNoteRow, type GeneralRefRow } from '../components/GeneralTab';
 import { OperationsTab } from '../components/OperationsTab';
-import { RatingTab, type RatingChargesData, defaultRatingCharges } from '../components/RatingTab';
+import {
+    RatingTab,
+    type RatingChargesData,
+    defaultRatingCharges,
+    parseRatingCharges,
+    serializeRatingCharges,
+} from '../components/RatingTab';
 import { HistoryTab } from '../components/HistoryTab';
 import { OrderToolbar } from '../components/OrderToolbar';
 import { OrderHeader } from '../components/OrderHeader';
-import { api } from '../services/api';
+import { api, parseApiError, type OrderLogItem } from '../services/api';
 import { FreightSelectModal } from '../components/modals/FreightSelectModal';
 import { EquipmentSelectModal } from '../components/modals/EquipmentSelectModal';
-import { CustomerSelectModal } from '../components/modals/CutomerSelectModal';
+import { CustomerSelectModal } from '../components/modals/CustomerSelectModal';
 import { DispatcherSelectModal } from '../components/modals/DispatcherSelectModal';
 import { OrderSearchListModal, type SearchOrderRow } from '../components/modals/OrderSearchListModal';
+import { ProblemsModal, type OrderProblemItem } from '../components/modals/ProblemsModal';
+import { CmrPreviewModal } from '../components/modals/CmrPreviewModal';
+import {
+    formatIsoToTms,
+    isValidTmsDate,
+    isValidTmsTime,
+    parseTmsDateTime,
+    processDateShortcut,
+    processTimeShortcut,
+} from '../utils/scheduleShortcuts';
 
 type AppMode = 'VIEW' | 'CREATE' | 'EDIT' | 'SEARCH';
 
@@ -31,22 +47,25 @@ const emptyOrder = {
     equipmentRequired: '',
     weight: 0,
     pallets: 0,
+    ldm: 0,
     cases: 0,
     isHazmat: false,
-    tempType: 'F',
+    tempType: 'C',
     tempMin: 0,
     tempMax: 0,
     precool: 0,
     isHighValue: false,
     isHold: false,
+    holdBy: '',
     holdReason: '',
     addedBy: null as string | null,
-    holdBy: '',
     addedAt: null as string | null,
+    searchAddedDate: '',
+    currency: 'EUR',
     rateMethod: 'Flat Rate',
     rate: 0,
     rateUnits: 1,
-    rateQtyUnit: 'Weight',
+    rateQtyUnit: 'Pallets',
     billTo: '',
     revision: 1,
 };
@@ -57,49 +76,30 @@ const createDefaultOrder = () => ({
     status: 'AVAILABLE',
     invoiceStatus: 'UNBILLABLE',
     addedBy: 'Admin',
-    addedAt: null
+    addedAt: null,
 });
 
-const initialStops = [
+const makeInitialStops = (): StopItem[] => [
     {
         id: 1,
+        dbId: undefined,
         sequence: 1,
         type: 'PU',
         name: '',
         address: '',
         address2: '',
+        country: 'RO',
         city: '',
         state: '',
         zip: '',
+        latitude: null,
+        longitude: null,
+        saveToFrequent: false,
         dateFrom: '',
         timeFrom: '',
         dateTill: '',
         timeTill: '',
-        status: 'PENDING' as const,
-        miles: 0,
-        isStrict: false,
-        contactName: '',
-        phone: '',
-        email: '',
-        refs: [] as { id: number; type: string; value: string; units: string }[],
-        comments: [] as { id: number; type: string; text: string }[],
-        notes: '',
-    },
-    {
-        id: 2,
-        sequence: 2,
-        type: 'DEL',
-        name: '',
-        address: '',
-        address2: '',
-        city: '',
-        state: '',
-        zip: '',
-        dateFrom: '',
-        timeFrom: '',
-        dateTill: '',
-        timeTill: '',
-        status: 'PENDING' as const,
+        status: 'PENDING',
         miles: 0,
         isStrict: false,
         contactName: '',
@@ -108,41 +108,41 @@ const initialStops = [
         refs: [],
         comments: [],
         notes: '',
+        actualIn: null,
+        actualOut: null,
+    },
+    {
+        id: 2,
+        dbId: undefined,
+        sequence: 2,
+        type: 'DEL',
+        name: '',
+        address: '',
+        address2: '',
+        country: 'RO',
+        city: '',
+        state: '',
+        zip: '',
+        latitude: null,
+        longitude: null,
+        saveToFrequent: false,
+        dateFrom: '',
+        timeFrom: '',
+        dateTill: '',
+        timeTill: '',
+        status: 'PENDING',
+        miles: 0,
+        isStrict: false,
+        contactName: '',
+        phone: '',
+        email: '',
+        refs: [],
+        comments: [],
+        notes: '',
+        actualIn: null,
+        actualOut: null,
     },
 ];
-
-function formatAddedAtForInput(raw: unknown): string {
-    if (raw == null) return '';
-    if (typeof raw === 'string') {
-        if (raw.includes('T') && raw.length >= 16) return raw.slice(0, 16);
-        return raw;
-    }
-    try {
-        const d = new Date(raw as string);
-        if (Number.isNaN(d.getTime())) return '';
-        const pad = (n: number) => String(n).padStart(2, '0');
-        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    } catch {
-        return '';
-    }
-}
-
-const formatTMSDate = (dateStr: string | null | undefined) => {
-    if (!dateStr || dateStr === "") return "";
-
-    if (dateStr.includes('/') && !dateStr.includes('T')) return dateStr;
-
-    const date = new Date(dateStr);
-    if (isNaN(date.getTime())) return dateStr;
-
-    const dd = String(date.getDate()).padStart(2, '0');
-    const mm = String(date.getMonth() + 1).padStart(2, '0');
-    const yy = String(date.getFullYear()).slice(-2);
-    const hh = String(date.getHours()).padStart(2, '0');
-    const min = String(date.getMinutes()).padStart(2, '0');
-
-    return `${dd}/${mm}/${yy} ${hh}${min}`;
-};
 
 interface OrderEntryProps {
     targetOrderId?: number | null;
@@ -154,23 +154,29 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
     const [activeTab, setActiveTab] = useState('stops');
 
     const [headerData, setHeaderData] = useState(emptyOrder);
-    const [stops, setStops] = useState<any[]>(initialStops);
-    const [generalRefs, setGeneralRefs] = useState<GeneralRefRow[]>([{ id: 1, type: '', value: '', units: '' }]);
+    const [stops, setStops] = useState<StopItem[]>(makeInitialStops);
+    const [generalRefs, setGeneralRefs] = useState<GeneralRefRow[]>([{ id: 1, type: 'CMR #', value: '', units: '' }]);
     const [generalNotes, setGeneralNotes] = useState<GeneralNoteRow[]>([{ id: 1, type: 'Internal', text: '' }]);
+    const [problems, setProblems] = useState<OrderProblemItem[]>([]);
     const [ratingCharges, setRatingCharges] = useState<RatingChargesData>(defaultRatingCharges());
+    const [orderLogs, setOrderLogs] = useState<OrderLogItem[]>([]);
 
     const [currentOrderId, setCurrentOrderId] = useState<number | null>(null);
     const [orderIds, setOrderIds] = useState<number[]>([]);
     const [currentOrderIdx, setCurrentOrderIdx] = useState<number>(-1);
     const [snapshot, setSnapshot] = useState<{
-        header: any;
-        stops: any[];
+        header: typeof emptyOrder;
+        stops: StopItem[];
         generalRefs: GeneralRefRow[];
         generalNotes: GeneralNoteRow[];
+        problems: OrderProblemItem[];
+        ratingCharges: RatingChargesData;
     } | null>(null);
 
     const [searchListRows, setSearchListRows] = useState<SearchOrderRow[]>([]);
     const [listModalOpen, setListModalOpen] = useState(false);
+    const [isProblemsOpen, setProblemsOpen] = useState(false);
+    const [isCmrOpen, setCmrOpen] = useState(false);
     const [refDuplicate, setRefDuplicate] = useState(false);
     const refCheckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -179,15 +185,48 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
     const [isCustOpen, setCustOpen] = useState(false);
     const [isDispOpen, setDispOpen] = useState(false);
 
+    const totalRouteKm = useMemo(
+        () => Math.round(stops.reduce((acc, s) => acc + (Number(s.miles) || 0), 0) * 10) / 10,
+        [stops]
+    );
+    const openProblemsCount = useMemo(
+        () => problems.filter((p) => p.status === 'OPEN').length,
+        [problems]
+    );
+
     const updateHeader = useCallback((field: string, value: any) => {
         setHeaderData((prev) => ({ ...prev, [field]: value }));
     }, []);
 
+    const handleToggleHold = () => {
+        if (!headerData.isHold) {
+            if (['IN PROGRESS', 'DELIVERED'].includes(headerData.status)) {
+                alert(`Comanda este ${headerData.status} și nu poate fi pusă pe ON HOLD.`);
+                return;
+            }
+            setHeaderData((prev) => ({
+                ...prev,
+                isHold: true,
+                holdBy: prev.addedBy || 'Admin',
+            }));
+        } else {
+            setHeaderData((prev) => ({
+                ...prev,
+                isHold: false,
+                holdBy: '',
+                holdReason: '',
+            }));
+        }
+    };
+
     const resetToBlankView = () => {
         setHeaderData(emptyOrder);
-        setStops(initialStops);
-        setGeneralRefs([{ id: Date.now(), type: '', value: '', units: '' }]);
-        setGeneralNotes([{ id: Date.now(), type: 'Internal', text: '' }]);
+        setStops(makeInitialStops());
+        setGeneralRefs([{ id: Date.now(), type: 'CMR #', value: '', units: '' }]);
+        setGeneralNotes([{ id: Date.now() + 1, type: 'Internal', text: '' }]);
+        setProblems([]);
+        setRatingCharges(defaultRatingCharges());
+        setOrderLogs([]);
         setCurrentOrderId(null);
         setSnapshot(null);
         setOrderIds([]);
@@ -196,39 +235,46 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
         setMode('VIEW');
     };
 
-    const buildPayload = () => {
+    const buildPayload = (overrideProblems?: OrderProblemItem[]) => {
         const rateMethod = headerData.rateMethod || 'Flat Rate';
-        const rateUnits = rateMethod === 'Flat Rate' ? 1 : Number(headerData.rateUnits ?? 0) || 0;
-
-        let finalAddedAt = headerData.addedAt;
-        if (mode === 'CREATE' && (!finalAddedAt || finalAddedAt === "")) {
-            finalAddedAt = new Date().toISOString();
-        }
+        const rateUnits = rateMethod === 'Flat Rate' ? 1 : Number(headerData.rateUnits ?? 1) || 1;
 
         return {
             ...headerData,
+            currency: 'EUR',
+            tempType: 'C',
             addedBy: headerData.addedBy || 'Admin',
-            addedAt: finalAddedAt,
+            addedAt: mode === 'CREATE' ? new Date().toISOString() : undefined,
             orderNumber: headerData.orderNumber || 'NEW',
             rateUnits,
+            rateQtyUnit: headerData.rateQtyUnit || 'Pallets',
+            extraCharges: serializeRatingCharges(ratingCharges),
             stops: stops.map((s, index) => ({
+                id: mode !== 'CREATE' ? s.dbId : undefined,
                 sequence: index + 1,
                 stopType: s.type,
                 locationName: s.name,
                 address1: s.address || '',
                 address2: s.address2 || '',
+                country: (s.country || 'RO').toUpperCase(),
                 city: s.city || '',
-                state: s.state || '',
+                state: '',
                 zipCode: s.zip || '',
-                dateFrom: s.dateFrom || '',
-                timeFrom: s.timeFrom || '',
-                dateTill: s.dateTill || '',
-                timeTill: s.timeTill || '',
+                latitude: s.latitude ?? null,
+                longitude: s.longitude ?? null,
+                distanceKm: Number(s.miles) || 0,
+                saveToFrequent: !!s.saveToFrequent,
+                dateFrom: processDateShortcut(s.dateFrom || ''),
+                timeFrom: processTimeShortcut(s.timeFrom || ''),
+                dateTill: s.dateTill ? processDateShortcut(s.dateTill) : '',
+                timeTill: s.timeTill ? processTimeShortcut(s.timeTill) : '',
                 contactName: s.contactName || '',
                 phone: s.phone || '',
                 email: s.email || '',
                 isStrict: !!s.isStrict,
                 notes: s.notes || '',
+                actualIn: s.actualIn ?? null,
+                actualOut: s.actualOut ?? null,
                 stopMeta: {
                     refs: s.refs || [],
                     comments: s.comments || [],
@@ -238,63 +284,84 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
             generalMeta: {
                 generalRefs,
                 generalNotes,
+                problems: overrideProblems ?? problems,
             },
         };
     };
 
-    const parseToDate = (dateStr: string, timeStr: string): Date | null => {
-        try {
-            const parts = dateStr.split('.');
-            if (parts.length !== 3) return null;
-
-            const d = parseInt(parts[0]);
-            const m = parseInt(parts[1]);
-            const y = 2000 + parseInt(parts[2]);
-            const hh = parseInt(timeStr.substring(0, 2));
-            const mm = parseInt(timeStr.substring(2, 4));
-
-            const date = new Date(y, m - 1, d, hh, mm);
-            return isNaN(date.getTime()) ? null : date;
-        } catch {
-            return null;
-        }
-    };
-
     const validateBeforeSave = () => {
-        if (!headerData.refNumber?.trim()) { alert("Eroare: 'Customer Order (Ref)' este obligatoriu."); return false; }
-        if (!headerData.customer?.trim()) { alert("Eroare: Selectați un Customer."); return false; }
-        if (!headerData.dispatcher?.trim()) { alert("Eroare: Selectați un Dispatcher."); return false; }
-
-        const dateRegex = /^\d{2}[./]\d{2}[./]\d{2}$/;
-        const timeRegex = /^\d{4}$/;
+        if (!headerData.refNumber?.trim()) {
+            alert("Eroare: 'Customer Order (Ref)' este obligatoriu.");
+            return false;
+        }
+        if (!headerData.customer?.trim()) {
+            alert('Eroare: Selectați un Customer.');
+            return false;
+        }
+        if (!headerData.dispatcher?.trim()) {
+            alert('Eroare: Selectați un Dispatcher.');
+            return false;
+        }
+        if (headerData.isHold && !headerData.holdReason?.trim()) {
+            alert("Eroare: 'Hold Reason' este obligatoriu atunci când comanda este pe ON HOLD.");
+            return false;
+        }
+        if (stops.length < 2) {
+            alert('Eroare: Comanda trebuie să aibă minim 2 opriri (1 PU și 1 DEL).');
+            return false;
+        }
+        if (String(stops[0].type).toUpperCase() !== 'PU') {
+            alert('Eroare: Prima oprire trebuie să fie Pickup (PU).');
+            return false;
+        }
+        if (String(stops[stops.length - 1].type).toUpperCase() !== 'DEL') {
+            alert('Eroare: Ultima oprire trebuie să fie Delivery (DEL).');
+            return false;
+        }
 
         for (let i = 0; i < stops.length; i++) {
             const s = stops[i];
-            const label = `Stop ${i + 1} (${s.type})`;
+            const label = `Stop #${i + 1} (${s.type})`;
 
-            if (!s.address?.trim()) { alert(`Eroare: Adresa pentru ${label} este obligatorie.`); return false; }
-            if (!s.city?.trim()) { alert(`Eroare: Orașul pentru ${label} este obligatoriu.`); return false; }
-            if (!s.state?.trim()) { alert(`Eroare: Statul (State) pentru ${label} este obligatoriu.`); return false; }
-            if (!s.zip?.trim()) { alert(`Eroare: Codul poștal (Zip) pentru ${label} este obligatoriu.`); return false; }
-
-            if (!dateRegex.test(s.dateFrom)) {
-                alert(`Eroare: Format dată invalid la ${label}. Folosiți dd.mm.yy (ex: 31.12.26)`);
+            if (!s.country?.trim()) {
+                alert(`Eroare: Țara (Country) pentru ${label} este obligatorie.`);
                 return false;
             }
-            if (!timeRegex.test(s.timeFrom)) {
-                alert(`Eroare: Format oră invalid la ${label}. Folosiți hhmm (ex: 0830 sau 1400)`);
+            if (!s.zip?.trim()) {
+                alert(`Eroare: Codul poștal (Postal Code) pentru ${label} este obligatoriu.`);
+                return false;
+            }
+            if (!s.city?.trim()) {
+                alert(`Eroare: Orașul (City) pentru ${label} este obligatoriu.`);
+                return false;
+            }
+            if (!s.address?.trim()) {
+                alert(`Eroare: Adresa (Street & No.) pentru ${label} este obligatorie.`);
                 return false;
             }
 
-            if (s.dateTill && s.timeTill) {
-                if (!dateRegex.test(s.dateTill) || !timeRegex.test(s.timeTill)) {
-                    alert(`Eroare: Format 'Date/Time Till' invalid la ${label}.`);
+            const normDateFrom = processDateShortcut(s.dateFrom || '');
+            const normTimeFrom = processTimeShortcut(s.timeFrom || '');
+            if (!isValidTmsDate(normDateFrom)) {
+                alert(`Eroare: Format dată invalid la ${label}. Folosiți dd/mm/yy (sau shortcut 'n', 't+1').`);
+                return false;
+            }
+            if (!isValidTmsTime(normTimeFrom)) {
+                alert(`Eroare: Format oră invalid la ${label}. Folosiți HH:mm (sau shortcut 'n').`);
+                return false;
+            }
+
+            if (s.dateTill?.trim() || s.timeTill?.trim()) {
+                const normDateTill = processDateShortcut(s.dateTill?.trim() ? s.dateTill : normDateFrom);
+                const normTimeTill = processTimeShortcut(s.timeTill?.trim() ? s.timeTill : '23:59');
+                if (!isValidTmsDate(normDateTill) || !isValidTmsTime(normTimeTill)) {
+                    alert(`Eroare: Format 'Till' invalid la ${label}. Folosiți dd/mm/yy și HH:mm.`);
                     return false;
                 }
-                const fromDate = parseToDate(s.dateFrom, s.timeFrom);
-                const toDate = parseToDate(s.dateTill, s.timeTill);
+                const fromDate = parseTmsDateTime(normDateFrom, normTimeFrom);
+                const toDate = parseTmsDateTime(normDateTill, normTimeTill);
                 if (fromDate && toDate && fromDate > toDate) {
-                    alert(`Eroare la ${label}: Data 'From' nu poate fi după 'To'!`);
+                    alert(`Eroare la ${label}: Data 'From' nu poate fi după 'Till'!`);
                     return false;
                 }
             }
@@ -302,18 +369,23 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
         return true;
     };
 
-    const applyLoadedOrder = (order: any) => {
-        let gmRefs: GeneralRefRow[] = [{ id: Date.now(), type: '', value: '', units: '' }];
-        let gmNotes: GeneralNoteRow[] = [{ id: Date.now(), type: 'Internal', text: '' }];
+    const applyLoadedOrder = (order: any, logs: OrderLogItem[] = []) => {
+        let gmRefs: GeneralRefRow[] = [{ id: Date.now(), type: 'CMR #', value: '', units: '' }];
+        let gmNotes: GeneralNoteRow[] = [{ id: Date.now() + 1, type: 'Internal', text: '' }];
+        let gmProblems: OrderProblemItem[] = [];
         const rawMeta = order.generalMeta ?? order.general_meta;
         if (rawMeta) {
             try {
                 const parsed = typeof rawMeta === 'string' ? JSON.parse(rawMeta) : rawMeta;
                 if (parsed?.generalRefs?.length) gmRefs = parsed.generalRefs;
                 if (parsed?.generalNotes?.length) gmNotes = parsed.generalNotes;
+                if (Array.isArray(parsed?.problems)) gmProblems = parsed.problems;
             } catch {
+                // ignore
             }
         }
+
+        const parsedCharges = parseRatingCharges(order.extraCharges ?? order.extra_charges);
 
         const loadedHeader = {
             ...emptyOrder,
@@ -331,27 +403,32 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
             freightType: order.freightType ?? order.freight_type ?? '',
             weight: order.weight ?? 0,
             pallets: order.pallets ?? 0,
+            ldm: order.ldm ?? 0,
             cases: order.cases ?? 0,
             isHazmat: order.isHazmat ?? order.is_hazmat ?? false,
             isHighValue: order.isHighValue ?? order.is_high_value ?? false,
-            tempType: order.tempType ?? order.temp_type ?? 'F',
+            tempType: 'C',
             tempMin: order.tempMin ?? order.temp_min ?? 0,
             tempMax: order.tempMax ?? order.temp_max ?? 0,
             precool: order.precool ?? 0,
             equipmentRequired: order.equipmentRequired ?? order.equipment_required ?? '',
+            currency: order.currency ?? 'EUR',
             rateMethod: order.rateMethod ?? order.rate_method ?? 'Flat Rate',
             rate: order.rate ?? 0,
             rateUnits: order.rateUnits ?? order.rate_units ?? 1,
-            rateQtyUnit: order.rateQtyUnit ?? 'Weight',
+            rateQtyUnit: order.rateQtyUnit ?? order.rate_qty_unit ?? 'Pallets',
             billTo: order.billTo ?? order.bill_to ?? '',
             isHold: order.isHold ?? order.is_hold ?? false,
+            holdBy: order.holdBy ?? order.hold_by ?? '',
             holdReason: order.holdReason ?? order.hold_reason ?? '',
             addedBy: order.addedBy ?? order.added_by ?? 'Admin',
-            addedAt: formatAddedAtForInput(order.addedAt ?? order.added_at),
+            addedAt: order.addedAt ?? order.added_at ?? null,
+            searchAddedDate: '',
             revision: order.revision ?? 1,
         };
 
-        const loadedStops = (order.stops || []).map((s: any, index: number) => {
+        const rawStops = [...(order.stops || [])].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
+        const loadedStops: StopItem[] = rawStops.map((s: any, index: number) => {
             let refs = s.refs ?? [];
             let comments = s.comments ?? [];
             let splitPairId: number | undefined;
@@ -363,24 +440,38 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
                     comments = meta.comments ?? comments;
                     splitPairId = meta.splitPairId;
                 } catch {
+                    // ignore
                 }
             }
+            const actualIn = s.actualIn ?? s.actual_in ?? null;
+            const actualOut = s.actualOut ?? s.actual_out ?? null;
+            const derivedStatus: StopItem['status'] = actualOut
+                ? 'DONE'
+                : actualIn
+                  ? 'ARRIVED'
+                  : 'PENDING';
+
             return {
                 id: s.id ?? index + 1,
+                dbId: s.id,
                 sequence: s.sequence ?? index + 1,
                 type: s.stopType ?? s.stop_type ?? 'PU',
                 name: s.locationName ?? s.location_name ?? '',
                 address: s.address1 ?? '',
                 address2: s.address2 ?? '',
+                country: s.country ?? 'RO',
                 city: s.city ?? '',
                 state: s.state ?? '',
                 zip: s.zipCode ?? s.zip_code ?? '',
-                dateFrom: s.dateFrom ?? s.date_from ?? '',
-                timeFrom: s.timeFrom ?? s.time_from ?? '',
-                dateTill: s.dateTill ?? s.date_till ?? '',
-                timeTill: s.timeTill ?? s.time_till ?? '',
-                status: 'PENDING',
-                miles: 0,
+                latitude: s.latitude ?? null,
+                longitude: s.longitude ?? null,
+                saveToFrequent: false,
+                dateFrom: processDateShortcut(s.dateFrom ?? s.date_from ?? ''),
+                timeFrom: processTimeShortcut(s.timeFrom ?? s.time_from ?? ''),
+                dateTill: s.dateTill || s.date_till ? processDateShortcut(s.dateTill ?? s.date_till) : '',
+                timeTill: s.timeTill || s.time_till ? processTimeShortcut(s.timeTill ?? s.time_till) : '',
+                status: derivedStatus,
+                miles: Number(s.distanceKm ?? s.distance_km ?? s.distanceMiles ?? s.distance_miles ?? 0),
                 isStrict: s.isStrict ?? s.is_strict ?? false,
                 contactName: s.contactName ?? s.contact_name ?? '',
                 phone: s.phone ?? '',
@@ -389,87 +480,108 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
                 comments,
                 notes: s.notes ?? '',
                 splitPairId,
+                actualIn,
+                actualOut,
             };
         });
 
+        const finalStops = loadedStops.length >= 2 ? loadedStops : makeInitialStops();
         setHeaderData(loadedHeader);
-        setStops(loadedStops.length > 0 ? loadedStops : initialStops);
+        setStops(finalStops);
         setGeneralRefs(gmRefs);
         setGeneralNotes(gmNotes);
+        setProblems(gmProblems);
+        setRatingCharges(parsedCharges);
+        setOrderLogs(logs);
         setCurrentOrderId(order.id);
         setSnapshot({
             header: loadedHeader,
-            stops: loadedStops.length > 0 ? loadedStops : initialStops,
-            generalRefs: gmRefs,
-            generalNotes: gmNotes,
+            stops: JSON.parse(JSON.stringify(finalStops)),
+            generalRefs: JSON.parse(JSON.stringify(gmRefs)),
+            generalNotes: JSON.parse(JSON.stringify(gmNotes)),
+            problems: JSON.parse(JSON.stringify(gmProblems)),
+            ratingCharges: JSON.parse(JSON.stringify(parsedCharges)),
         });
     };
 
-    const loadOrderById = async (orderId: number) => {
-        const order = await api.getOrder(orderId);
-        applyLoadedOrder(order);
+    const loadOrderById = useCallback(async (orderId: number) => {
+        const [order, logs] = await Promise.all([
+            api.getOrder(orderId),
+            api.getOrderLogs(orderId).catch(() => [] as OrderLogItem[]),
+        ]);
+        applyLoadedOrder(order, logs);
         setMode('VIEW');
-    };
+    }, []);
 
     const handleSave = async () => {
-        if (!validateBeforeSave()) {
-            return;
-        }
-
+        if (!validateBeforeSave()) return;
         const payload = buildPayload();
 
         try {
             if (mode === 'EDIT' && headerData.id) {
                 await api.updateOrder(headerData.id, payload);
-                alert('Order Updated Successfully!');
-
-                if (typeof loadOrderById === 'function') {
-                    await loadOrderById(headerData.id);
-                }
+                await loadOrderById(headerData.id);
             } else {
                 const newOrder = await api.createOrder(payload);
-                alert(`Order Created Successfully! ID: ${newOrder.id}`);
-                if (typeof loadOrderById === 'function') {
-                    await loadOrderById(newOrder.id);
-                }
+                await loadOrderById(newOrder.id);
             }
             setMode('VIEW');
-        } catch (err: any) {
-            alert('Validation Error from Backend:\n\n' + err.message);
-            console.error("Save Error:", err.message);
+        } catch (err: unknown) {
+            alert('Eroare la salvare:\n\n' + parseApiError(err));
+        }
+    };
+
+    const handleSaveProblems = async (nextProblems: OrderProblemItem[]) => {
+        setProblems(nextProblems);
+        if (currentOrderId && mode === 'VIEW') {
+            try {
+                const payload = buildPayload(nextProblems);
+                await api.updateOrder(currentOrderId, payload);
+                const logs = await api.getOrderLogs(currentOrderId).catch(() => [] as OrderLogItem[]);
+                setOrderLogs(logs);
+            } catch (err) {
+                alert('Failed to save exception: ' + parseApiError(err));
+            }
         }
     };
 
     const executeSearch = async () => {
-        const params: Record<string, string> = {};
-        if (headerData.orderNumber && headerData.orderNumber !== 'NEW') params.order_number = headerData.orderNumber;
-        if (headerData.refNumber?.trim()) params.ref_number = headerData.refNumber.trim();
-        if (headerData.customer) params.customer = headerData.customer;
-        if (headerData.dispatcher) params.dispatcher = headerData.dispatcher;
-        if (headerData.status) params.status = headerData.status;
-        if (headerData.invoiceStatus) params.invoice_status = headerData.invoiceStatus;
-        const found = await api.getOrders(params);
-        setSearchListRows(found as SearchOrderRow[]);
-        if (found.length === 0) {
-            alert('No loads found for selected criteria.');
-            return;
+        try {
+            const params: Record<string, string> = {};
+            if (headerData.orderNumber && headerData.orderNumber !== 'NEW') params.order_number = headerData.orderNumber;
+            if (headerData.refNumber?.trim()) params.ref_number = headerData.refNumber.trim();
+            if (headerData.customer) params.customer = headerData.customer;
+            if (headerData.dispatcher) params.dispatcher = headerData.dispatcher;
+            if (headerData.status) params.status = headerData.status;
+            if (headerData.invoiceStatus) params.invoice_status = headerData.invoiceStatus;
+            if (headerData.addedBy?.trim()) params.added_by = headerData.addedBy.trim();
+            if (headerData.searchAddedDate) params.added_date = headerData.searchAddedDate;
+
+            const found = await api.getOrders(params);
+            setSearchListRows(found as SearchOrderRow[]);
+            if (found.length === 0) {
+                alert('Nu a fost găsită nicio comandă pentru criteriile selectate.');
+                return;
+            }
+            const ids = found.map((o: any) => o.id);
+            setOrderIds(ids);
+            setCurrentOrderIdx(0);
+            await loadOrderById(ids[0]);
+        } catch (err: unknown) {
+            alert('Search failed: ' + parseApiError(err));
         }
-        const ids = found.map((o: any) => o.id);
-        setOrderIds(ids);
-        setCurrentOrderIdx(0);
-        await loadOrderById(ids[0]);
     };
 
     useEffect(() => {
         if (targetOrderId) {
             loadOrderById(targetOrderId);
-            if (onClearTarget) onClearTarget(); 
+            if (onClearTarget) onClearTarget();
         }
-    }, [targetOrderId]);
+    }, [targetOrderId, loadOrderById, onClearTarget]);
 
     useEffect(() => {
         const ref = String(headerData.refNumber || '').trim();
-        if (!ref || mode === 'VIEW') {
+        if (!ref || mode === 'VIEW' || mode === 'SEARCH') {
             setRefDuplicate(false);
             return;
         }
@@ -477,12 +589,16 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
         refCheckTimer.current = setTimeout(async () => {
             try {
                 const matches = await api.getOrders({ ref_number: ref });
-                const others = matches.filter((o: any) => o.id !== currentOrderId);
-                setRefDuplicate(others.length > 0);
+                const exactOthers = matches.filter(
+                    (o: any) =>
+                        o.id !== currentOrderId &&
+                        String(o.refNumber ?? o.ref_number ?? '').trim().toLowerCase() === ref.toLowerCase()
+                );
+                setRefDuplicate(exactOthers.length > 0);
             } catch {
                 setRefDuplicate(false);
             }
-        }, 450);
+        }, 400);
         return () => {
             if (refCheckTimer.current) clearTimeout(refCheckTimer.current);
         };
@@ -491,21 +607,28 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
     const handleAction = async (action: string) => {
         switch (action) {
             case 'CREATE':
-                setMode('CREATE');
                 setHeaderData(createDefaultOrder());
-                setStops(initialStops);
+                setStops(makeInitialStops());
+                setGeneralRefs([{ id: Date.now(), type: 'CMR #', value: '', units: '' }]);
+                setGeneralNotes([{ id: Date.now() + 1, type: 'Internal', text: '' }]);
+                setProblems([]);
+                setRatingCharges(defaultRatingCharges());
+                setOrderLogs([]);
+                setCurrentOrderId(null);
+                setSnapshot(null);
+                setActiveTab('stops');
+                setMode('CREATE');
                 break;
 
             case 'UPDATE':
-                if (!currentOrderId) {
-                    alert('Select a load first, then Update.');
-                    return;
-                }
+                if (!currentOrderId) return;
                 setSnapshot({
                     header: { ...headerData },
                     stops: JSON.parse(JSON.stringify(stops)),
                     generalRefs: JSON.parse(JSON.stringify(generalRefs)),
                     generalNotes: JSON.parse(JSON.stringify(generalNotes)),
+                    problems: JSON.parse(JSON.stringify(problems)),
+                    ratingCharges: JSON.parse(JSON.stringify(ratingCharges)),
                 });
                 setMode('EDIT');
                 break;
@@ -524,21 +647,53 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
                     setStops(snapshot.stops);
                     setGeneralRefs(snapshot.generalRefs);
                     setGeneralNotes(snapshot.generalNotes);
+                    setProblems(snapshot.problems);
+                    setRatingCharges(snapshot.ratingCharges);
                     setMode('VIEW');
                 } else {
                     resetToBlankView();
                 }
                 break;
 
-            case 'VOID':
-                updateHeader('status', headerData.status === 'VOID' ? 'AVAILABLE' : 'VOID');
+            case 'VOID': {
+                if (headerData.status !== 'VOID') {
+                    if (headerData.status === 'DELIVERED' || ['INVOICED', 'PAID'].includes(headerData.invoiceStatus)) {
+                        alert('Nu puteți anula (VOID) o comandă deja livrată sau facturată.');
+                        return;
+                    }
+                    if (stops.some((s) => s.actualIn || s.actualOut)) {
+                        alert('Nu puteți anula (VOID) o comandă cu opriri deja executate.');
+                        return;
+                    }
+                    setHeaderData((prev) => ({
+                        ...prev,
+                        status: 'VOID',
+                        truck: '',
+                        trailer: '',
+                        driver1: '',
+                        driver2: '',
+                    }));
+                } else {
+                    setHeaderData((prev) => ({
+                        ...prev,
+                        status: 'AVAILABLE',
+                        truck: '',
+                        trailer: '',
+                        driver1: '',
+                        driver2: '',
+                    }));
+                }
                 break;
+            }
 
             case 'SEARCH':
-                setHeaderData({ ...emptyOrder, status: '', invoiceStatus: '' });
-                setStops(initialStops);
-                setGeneralRefs([{ id: Date.now(), type: '', value: '', units: '' }]);
-                setGeneralNotes([{ id: Date.now(), type: 'Internal', text: '' }]);
+                setHeaderData({ ...emptyOrder, status: '', invoiceStatus: '', addedBy: '' });
+                setStops(makeInitialStops());
+                setGeneralRefs([{ id: Date.now(), type: 'CMR #', value: '', units: '' }]);
+                setGeneralNotes([{ id: Date.now() + 1, type: 'Internal', text: '' }]);
+                setProblems([]);
+                setRatingCharges(defaultRatingCharges());
+                setOrderLogs([]);
                 setCurrentOrderId(null);
                 setSnapshot(null);
                 setOrderIds([]);
@@ -551,31 +706,57 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
                 setListModalOpen(true);
                 break;
 
+            case 'AUDIT_TRAIL':
+                setActiveTab('history');
+                break;
+
             case 'PROBLEMS':
-                alert('Beta: Problems grid will open here when backend data exists.');
+                setProblemsOpen(true);
                 break;
 
-            case 'OSD':
-                alert('Beta: OS&D exceptions UI will open here when backend data exists.');
+            case 'PRINT_CMR':
+                setCmrOpen(true);
                 break;
 
-            case 'COPY_ORDER':
+            case 'COPY_ORDER': {
+                const clonedStops: StopItem[] = stops.map((s, idx) => ({
+                    ...JSON.parse(JSON.stringify(s)),
+                    id: Date.now() + idx,
+                    dbId: undefined,
+                    saveToFrequent: false,
+                    status: 'PENDING' as const,
+                    actualIn: null,
+                    actualOut: null,
+                }));
                 setHeaderData({
                     ...headerData,
                     id: undefined,
-                    orderNumber: '',
+                    orderNumber: 'NEW',
                     refNumber: (headerData.refNumber || '').trim()
                         ? `${headerData.refNumber}-COPY`
                         : 'COPY',
                     status: 'AVAILABLE',
+                    invoiceStatus: 'UNBILLABLE',
+                    truck: '',
+                    trailer: '',
+                    driver1: '',
+                    driver2: '',
+                    isHold: false,
+                    holdBy: '',
+                    holdReason: '',
+                    revision: 1,
                 });
-                setStops(JSON.parse(JSON.stringify(stops)));
+                setStops(clonedStops);
                 setGeneralRefs(JSON.parse(JSON.stringify(generalRefs)));
                 setGeneralNotes(JSON.parse(JSON.stringify(generalNotes)));
+                setProblems([]);
+                setRatingCharges(JSON.parse(JSON.stringify(ratingCharges)));
+                setOrderLogs([]);
                 setCurrentOrderId(null);
                 setSnapshot(null);
                 setMode('CREATE');
                 break;
+            }
 
             case 'PREV':
                 if (currentOrderIdx > 0) {
@@ -600,18 +781,27 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
 
     const getTabClass = (tabName: string) => {
         const isActive = activeTab === tabName;
-        return `px-4 py-2 text-sm font-bold border-b-2 transition-colors cursor-pointer ${isActive ? 'border-[#0052cc] text-[#0052cc] bg-blue-50/50' : 'border-transparent text-gray-500 hover:text-[#172b4d] hover:bg-gray-50'
-            }`;
+        return `px-4 py-2.5 text-xs font-bold uppercase tracking-wide border-b-2 transition-colors cursor-pointer ${
+            isActive
+                ? 'border-blue-600 text-blue-600 bg-blue-50/50 dark:bg-blue-950/30'
+                : 'border-transparent text-gray-500 hover:text-slate-900 hover:bg-gray-50'
+        }`;
     };
+
+    const navLabel =
+        orderIds.length > 0 && currentOrderIdx >= 0
+            ? `${currentOrderIdx + 1} / ${orderIds.length}`
+            : undefined;
 
     return (
         <div className="flex flex-col h-full bg-white relative">
-
             <OrderToolbar
                 mode={mode}
                 status={headerData.status}
                 hasOrderLoaded={!!currentOrderId}
                 searchHasResults={orderIds.length > 0}
+                currentPositionLabel={navLabel}
+                openProblemsCount={openProblemsCount}
                 onAction={handleAction}
             />
 
@@ -619,10 +809,10 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
                 mode={mode}
                 data={{
                     ...headerData,
-                    addedAt: formatTMSDate(headerData.addedAt)
+                    addedAtDisplay: formatIsoToTms(headerData.addedAt),
                 }}
                 setData={updateHeader}
-                onToggleHold={() => updateHeader('isHold', !headerData.isHold)}
+                onToggleHold={handleToggleHold}
                 onOpenCustomer={() => setCustOpen(true)}
                 onOpenDispatch={() => setDispOpen(true)}
                 isRefDuplicate={refDuplicate}
@@ -630,23 +820,23 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
 
             <div className="flex items-center border-b border-gray-300 bg-white px-6">
                 <button type="button" onClick={() => setActiveTab('stops')} className={getTabClass('stops')}>
-                    Stops
+                    Stops ({stops.length} · {totalRouteKm} km)
                 </button>
                 <button type="button" onClick={() => setActiveTab('general')} className={getTabClass('general')}>
-                    General
+                    Cargo &amp; Equipment
                 </button>
                 <button type="button" onClick={() => setActiveTab('ops')} className={getTabClass('ops')}>
                     Operations
                 </button>
                 <button type="button" onClick={() => setActiveTab('rating')} className={getTabClass('rating')}>
-                    Rating
+                    Rating (€)
                 </button>
                 <button type="button" onClick={() => setActiveTab('history')} className={getTabClass('history')}>
-                    History
+                    Audit History {currentOrderId ? `(${orderLogs.length})` : ''}
                 </button>
             </div>
 
-            <div className="flex-1 overflow-hidden flex flex-col relative bg-[#f4f5f7]">
+            <div className="flex-1 overflow-hidden flex flex-col relative bg-gray-50">
                 {activeTab === 'stops' && <StopsTab mode={mode} stops={stops} setStops={setStops} />}
                 {activeTab === 'general' && (
                     <GeneralTab
@@ -664,31 +854,57 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
                 {activeTab === 'ops' && (
                     <OperationsTab
                         mode={mode}
-                        orderId={headerData.id ?? null}
                         data={headerData}
                         stops={stops}
                         updateData={updateHeader}
-                        onFleetRefresh={
-                            headerData.id ? () => loadOrderById(headerData.id!) : undefined
-                        }
                     />
                 )}
                 {activeTab === 'rating' && (
                     <RatingTab
                         mode={mode}
                         data={headerData}
+                        totalRouteKm={totalRouteKm}
                         updateData={updateHeader}
                         ratingCharges={ratingCharges}
                         setRatingCharges={setRatingCharges}
+                        orderLogs={orderLogs}
                     />
                 )}
-                {activeTab === 'history' && <HistoryTab />}
+                {activeTab === 'history' && (
+                    <HistoryTab
+                        orderId={currentOrderId}
+                        orderNumber={headerData.orderNumber}
+                        logs={orderLogs}
+                    />
+                )}
             </div>
 
-            <FreightSelectModal isOpen={isFreightOpen} onClose={() => setFreightOpen(false)} onSelect={(v) => updateHeader('freightType', v)} />
-            <EquipmentSelectModal isOpen={isEquipOpen} onClose={() => setEquipOpen(false)} onSelect={(v) => updateHeader('equipmentRequired', v)} />
-            <CustomerSelectModal isOpen={isCustOpen} onClose={() => setCustOpen(false)} onSelect={(customerName) => updateHeader('customer', customerName)} />
-            <DispatcherSelectModal isOpen={isDispOpen} onClose={() => setDispOpen(false)} onSelect={(dispatcherName) => updateHeader('dispatcher', dispatcherName)} />
+            <FreightSelectModal
+                isOpen={isFreightOpen}
+                onClose={() => setFreightOpen(false)}
+                onSelect={(v) => updateHeader('freightType', v)}
+            />
+            <EquipmentSelectModal
+                isOpen={isEquipOpen}
+                onClose={() => setEquipOpen(false)}
+                onSelect={(v) => updateHeader('equipmentRequired', v)}
+            />
+            <CustomerSelectModal
+                isOpen={isCustOpen}
+                onClose={() => setCustOpen(false)}
+                onSelect={(customerName) => {
+                    setHeaderData((prev) => ({
+                        ...prev,
+                        customer: customerName,
+                        billTo: prev.billTo || customerName,
+                    }));
+                }}
+            />
+            <DispatcherSelectModal
+                isOpen={isDispOpen}
+                onClose={() => setDispOpen(false)}
+                onSelect={(dispatcherName) => updateHeader('dispatcher', dispatcherName)}
+            />
 
             <OrderSearchListModal
                 isOpen={listModalOpen}
@@ -699,6 +915,21 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
                     if (idx >= 0) setCurrentOrderIdx(idx);
                     loadOrderById(id);
                 }}
+            />
+
+            <ProblemsModal
+                isOpen={isProblemsOpen}
+                onClose={() => setProblemsOpen(false)}
+                orderNumber={headerData.orderNumber}
+                problems={problems}
+                onSave={handleSaveProblems}
+            />
+
+            <CmrPreviewModal
+                isOpen={isCmrOpen}
+                onClose={() => setCmrOpen(false)}
+                order={headerData}
+                stops={stops}
             />
         </div>
     );

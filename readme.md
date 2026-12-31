@@ -1,44 +1,56 @@
-# TMS - Transportation Management System
+# TMS — Transportation Management System
 
-Un sistem modern de tip Dispatch & Order Entry pentru managementul logisticii și al transportului de mărfuri. Construit pentru a fi rapid, eficient și scalabil.
+Aplicație full-stack de tip **Transportation Management System (Dispatch, Order Entry & Fleet Operations)**, pregătită modular pentru extinderea cu **RBAC**, **Geolocație** și **Management Documentar**.
 
-## 🛠 Tehnologii Folosite
-* **Frontend:** React, TypeScript, Tailwind CSS, Vite.
-* **Backend:** Python, FastAPI, SQLAlchemy, SQLite (tms.db).
-* **Arhitectură:** REST API.
+## Tehnologii Utilizate
+* **Frontend:** React 19, TypeScript, Tailwind CSS, Vite, Lucide React.
+* **Backend:** Python 3.11+, FastAPI (arhitectură modulară `app/core`, `app/models`, `app/schemas`, `app/services`, `app/routers`), SQLAlchemy 2.0, Pydantic v2.
+* **Persistență:** SQLite (`WAL` mode + `PRAGMA foreign_keys = ON` implicit) — compatibil direct cu PostgreSQL prin `DATABASE_URL`.
+* **Containerizare:** Docker & Docker Compose (FastAPI + Nginx reverse-proxy SPA).
 
-## 🚀 Cum să pornești proiectul
+---
 
-### 0. Power On (Frontend + Backend)
-Din root (`TMS`) poți porni ambele servicii:
-\`\`\`bash
+## Mod 1: Rulare în Docker (Recomandat pentru Demo / Prezentare)
+
+Pornește întregul stack (cu populare automată a bazei de date la prima pornire):
+```powershell
+.\power-on.ps1 -Docker
+# sau direct:
+docker compose up -d --build
+```
+* ** Interfață Web (Nginx SPA):** `http://localhost:3000`
+* ** API & Swagger Docs:** `http://localhost:8000/docs`
+
+Oprire containere:
+```powershell
+.\power-off.ps1 -Docker
+```
+
+---
+
+## Mod 2: Rulare Locală pentru Dezvoltare (Hot-Reload)
+
+### Pornire rapidă (ambele servicii):
+```powershell
 .\power-on.ps1
-\`\`\`
-Pentru oprire:
-\`\`\`bash
+```
+Oprire servicii locale:
+```powershell
 .\power-off.ps1
-\`\`\`
+```
 
-### 1. Pornire Backend (FastAPI)
-Deschide un terminal în folderul `backend`:
-\`\`\`bash
-cd backend
-python -m venv venv
-.\venv\Scripts\Activate.ps1
-pip install -e .
-python seed.py
-python -m uvicorn main:app --reload
-\`\`\`
-*API-ul va rula pe: `http://127.0.0.1:8000/docs`*
-
-### 2. Pornire Frontend (React)
-Deschide un alt terminal în folderul `frontend`:
-\`\`\`bash
-cd frontend
-npm install
-npm run dev
-\`\`\`
-*Aplicația va rula pe: `http://localhost:5173`*
-
-### 3. Config `.env`
-Copiază `.env.example` în `.env` la root și ajustează valorile dacă este nevoie.
+### Pornire manuală pe componente:
+1. **Backend (`FastAPI`):**
+   ```powershell
+   cd backend
+   python seed.py
+   python -m uvicorn main:app --reload --port 8000
+   ```
+2. **Frontend (`Vite`):**
+   ```powershell
+   cd frontend
+   npm install
+   npm run dev
+   ```
+   * **Frontend Dev:** `http://localhost:5173`
+   * **Swagger Docs:** `http://127.0.0.1:8000/docs`
