@@ -4,6 +4,9 @@ import {
     Calendar, UserPlus,
 } from 'lucide-react';
 
+import { FieldError } from './ui/Field';
+import type { IssueMap } from '../utils/orderValidation';
+
 interface OrderHeaderProps {
     mode: string;
     data: any;
@@ -12,6 +15,7 @@ interface OrderHeaderProps {
     onOpenCustomer?: () => void;
     onOpenDispatch?: () => void;
     isRefDuplicate?: boolean;
+    issues: IssueMap;
 }
 
 const INVOICE_STATUS_OPTIONS = [
@@ -35,6 +39,7 @@ export function OrderHeader({
     onOpenCustomer,
     onOpenDispatch,
     isRefDuplicate,
+    issues,
 }: OrderHeaderProps) {
     const isEditing = mode === 'EDIT' || mode === 'CREATE';
     const isSearchMode = mode === 'SEARCH';
@@ -108,10 +113,11 @@ export function OrderHeader({
                             className={searchInputClass}
                         />
                     </div>
-                    <div>
+                    <div className={issues.refNumber ? 'tms-invalid' : undefined}>
                         <label className={labelClass}>Customer Order (Ref) *</label>
                         <div className="relative w-full">
                             <input
+                                data-field="refNumber"
                                 type="text"
                                 value={data?.refNumber || ''}
                                 onChange={(e) => setData('refNumber', e.target.value)}
@@ -125,14 +131,16 @@ export function OrderHeader({
                                 </span>
                             )}
                         </div>
+                        <FieldError message={issues.refNumber} />
                     </div>
                 </div>
 
                 <div className="flex-1 flex flex-col gap-4 border-r border-gray-300 pr-6">
-                    <div>
+                    <div className={issues.dispatcher ? 'tms-invalid' : undefined}>
                         <label className={labelClass}>Dispatch *</label>
                         <div className="relative w-full">
                             <input
+                                data-field="dispatcher"
                                 type="text"
                                 value={data?.dispatcher || ''}
                                 readOnly
@@ -152,12 +160,14 @@ export function OrderHeader({
                                 <User size={16} strokeWidth={2.5} />
                             </button>
                         </div>
+                        <FieldError message={issues.dispatcher} />
                     </div>
 
-                    <div>
+                    <div className={issues.customer ? 'tms-invalid' : undefined}>
                         <label className={labelClass}>Customer *</label>
                         <div className="relative w-full">
                             <input
+                                data-field="customer"
                                 type="text"
                                 value={data?.customer || ''}
                                 readOnly
@@ -177,6 +187,7 @@ export function OrderHeader({
                                 <Building2 size={16} strokeWidth={2.5} />
                             </button>
                         </div>
+                        <FieldError message={issues.customer} />
                     </div>
                 </div>
 
@@ -323,9 +334,10 @@ export function OrderHeader({
                         </div>
                     </div>
 
-                    <div>
+                    <div className={issues.holdReason ? 'tms-invalid' : undefined}>
                         <label className={labelClass}>Hold Reason {data?.isHold ? '*' : ''}</label>
                         <input
+                                data-field="holdReason"
                             type="text"
                             placeholder={data?.isHold ? 'Mandatory hold reason...' : ''}
                             value={data?.holdReason || ''}
@@ -333,6 +345,7 @@ export function OrderHeader({
                             disabled={!isEditing || !data?.isHold}
                             className={holdReasonClass}
                         />
+                        <FieldError message={issues.holdReason} />
                     </div>
                 </div>
             </div>

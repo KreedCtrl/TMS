@@ -12,15 +12,15 @@ export function Sidebar({ activePage, onNavigate }: SidebarProps) {
 
     const getButtonClass = (pageName: NavPage) => {
         const isActive = activePage === pageName;
-        return `w-12 h-12 flex items-center justify-center rounded-xl transition-all cursor-pointer mb-2.5 ${
+        return `w-[76px] h-14 flex flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer mb-1.5 ${
             isActive
-                ? 'bg-blue-600 text-white shadow-lg shadow-blue-900/25'
+                ? 'bg-blue-600 text-white shadow-sm'
                 : 'text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-800 hover:text-blue-600 dark:hover:text-blue-400 hover:shadow-sm'
         }`;
     };
 
     return (
-        <div className="w-[72px] bg-slate-100 dark:bg-[#0f131a] flex flex-col items-center py-5 h-full border-r border-slate-300 dark:border-[#242b38] shrink-0 z-50 select-none">
+        <div className="w-[88px] bg-slate-100 dark:bg-[#0f131a] flex flex-col items-center py-5 h-full border-r border-slate-300 dark:border-[#242b38] shrink-0 z-50 select-none">
             <div
                 className="mb-7 p-2.5 bg-blue-600 text-white rounded-xl shadow-md"
                 title="EuroTMS — Transport Management System"
@@ -35,7 +35,8 @@ export function Sidebar({ activePage, onNavigate }: SidebarProps) {
                     className={getButtonClass('ORDER_ENTRY')}
                     title="Order Entry"
                 >
-                    <FileText size={22} strokeWidth={2.2} />
+                    <FileText size={20} strokeWidth={2.2} />
+                    Orders
                 </button>
 
                 <button
@@ -44,7 +45,8 @@ export function Sidebar({ activePage, onNavigate }: SidebarProps) {
                     className={getButtonClass('DISPATCH_BOARD')}
                     title="Order Planning & Dispatch Board"
                 >
-                    <Calendar size={22} strokeWidth={2.2} />
+                    <Calendar size={20} strokeWidth={2.2} />
+                    Dispatch
                 </button>
 
                 <button
@@ -53,7 +55,8 @@ export function Sidebar({ activePage, onNavigate }: SidebarProps) {
                     className={getButtonClass('RESOURCES')}
                     title="Master Resources & Fleet"
                 >
-                    <Database size={22} strokeWidth={2.2} />
+                    <Database size={20} strokeWidth={2.2} />
+                    Resources
                 </button>
             </nav>
 
@@ -76,7 +79,8 @@ export function Sidebar({ activePage, onNavigate }: SidebarProps) {
                     className={getButtonClass('SETTINGS')}
                     title="Settings"
                 >
-                    <Settings size={22} strokeWidth={2.2} />
+                    <Settings size={20} strokeWidth={2.2} />
+                    Settings
                 </button>
 
                 <div

@@ -1,3 +1,5 @@
+import { askConfirm } from '../utils/feedback';
+
 const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000';
 
 export interface OrderLogItem {
@@ -51,7 +53,12 @@ export async function confirmOverlap<T>(send: (force: boolean) => Promise<T>): P
         return await send(false);
     } catch (err) {
         if (!(err instanceof ApiError) || err.code !== 'SCHEDULE_OVERLAP') throw err;
-        if (!window.confirm(`${err.message}\n\nAlocați totuși camionul?`)) return null;
+        const accepted = await askConfirm({
+            title: 'Truck is already booked',
+            message: err.message,
+            confirmLabel: 'Assign anyway',
+        });
+        if (!accepted) return null;
         return send(true);
     }
 }

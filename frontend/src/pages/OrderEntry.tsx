@@ -19,13 +19,12 @@ import { CustomerSelectModal } from '../components/modals/CustomerSelectModal';
 import { DispatcherSelectModal } from '../components/modals/DispatcherSelectModal';
 import { OrderSearchListModal, type SearchOrderRow } from '../components/modals/OrderSearchListModal';
 import { ProblemsModal, type OrderProblemItem } from '../components/modals/ProblemsModal';
-import { MAX_LDM, isTemperatureControlled } from '../utils/cargoRules';
+import { isTemperatureControlled } from '../utils/cargoRules';
+import { clearErrors, notify, notifyError, notifySuccess } from '../utils/feedback';
+import { toIssueMap, validateOrder } from '../utils/orderValidation';
 import { CmrPreviewModal } from '../components/modals/CmrPreviewModal';
 import {
     formatIsoToTms,
-    isValidTmsDate,
-    isValidTmsTime,
-    parseTmsDateTime,
     processDateShortcut,
     processTimeShortcut,
 } from '../utils/scheduleShortcuts';
@@ -153,6 +152,7 @@ interface OrderEntryProps {
 export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {}) {
     const [mode, setMode] = useState<AppMode>('VIEW');
     const [activeTab, setActiveTab] = useState('stops');
+    const [selectedStopId, setSelectedStopId] = useState(1);
 
     const [headerData, setHeaderData] = useState(emptyOrder);
     const [stops, setStops] = useState<StopItem[]>(makeInitialStops);
@@ -202,7 +202,7 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
     const handleToggleHold = () => {
         if (!headerData.isHold) {
             if (['IN PROGRESS', 'DELIVERED'].includes(headerData.status)) {
-                alert(`Comanda este ${headerData.status} și nu poate fi pusă pe ON HOLD.`);
+                notifyError(`This order is ${headerData.status} and cannot be put on hold.`);
                 return;
             }
             setHeaderData((prev) => ({
@@ -293,116 +293,26 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
         };
     };
 
+    // După o salvare refuzată, mesajele rămân lângă câmpuri și dispar pe măsură ce sunt corectate.
+    const [showIssues, setShowIssues] = useState(false);
+    const issues = useMemo(
+        () => (showIssues && (mode === 'EDIT' || mode === 'CREATE') ? toIssueMap(validateOrder(headerData, stops)) : {}),
+        [showIssues, mode, headerData, stops]
+    );
+
     const validateBeforeSave = () => {
-        if (!headerData.refNumber?.trim()) {
-            alert("Eroare: 'Customer Order (Ref)' este obligatoriu.");
-            return false;
-        }
-        if (!headerData.customer?.trim()) {
-            alert('Eroare: Selectați un Customer.');
-            return false;
-        }
-        if (!headerData.dispatcher?.trim()) {
-            alert('Eroare: Selectați un Dispatcher.');
-            return false;
-        }
-        if (headerData.isHold && !headerData.holdReason?.trim()) {
-            alert("Eroare: 'Hold Reason' este obligatoriu atunci când comanda este pe ON HOLD.");
-            return false;
-        }
-        if (stops.length < 2) {
-            alert('Eroare: Comanda trebuie să aibă minim 2 opriri (1 PU și 1 DEL).');
-            return false;
-        }
-        if (String(stops[0].type).toUpperCase() !== 'PU') {
-            alert('Eroare: Prima oprire trebuie să fie Pickup (PU).');
-            return false;
-        }
-        if (String(stops[stops.length - 1].type).toUpperCase() !== 'DEL') {
-            alert('Eroare: Ultima oprire trebuie să fie Delivery (DEL).');
-            return false;
-        }
+        const found = validateOrder(headerData, stops);
+        setShowIssues(found.length > 0);
+        if (found.length === 0) return true;
 
-        const amounts: [string, number][] = [
-            ['Weight', Number(headerData.weight)],
-            ['EUR Pallets', Number(headerData.pallets)],
-            ['LDM', Number(headerData.ldm)],
-            ['Colli', Number(headerData.cases)],
-            ['Rate', Number(headerData.rate)],
-            ['Units', Number(headerData.rateUnits)],
-        ];
-        const negative = amounts.find(([, value]) => value < 0);
-        if (negative) {
-            alert(`Eroare: '${negative[0]}' nu poate fi negativ.`);
-            return false;
-        }
-        if (Number(headerData.ldm) > MAX_LDM) {
-            alert(`Eroare: LDM nu poate depăși ${MAX_LDM} m (o semiremorcă standard).`);
-            return false;
-        }
-
-        let previousStart: Date | null = null;
-        for (let i = 0; i < stops.length; i++) {
-            const s = stops[i];
-            const label = `Stop #${i + 1} (${s.type})`;
-
-            if (!s.country?.trim()) {
-                alert(`Eroare: Țara (Country) pentru ${label} este obligatorie.`);
-                return false;
-            }
-            if (!s.zip?.trim()) {
-                alert(`Eroare: Codul poștal (Postal Code) pentru ${label} este obligatoriu.`);
-                return false;
-            }
-            if (!s.city?.trim()) {
-                alert(`Eroare: Orașul (City) pentru ${label} este obligatoriu.`);
-                return false;
-            }
-            if (!s.address?.trim()) {
-                alert(`Eroare: Adresa (Street & No.) pentru ${label} este obligatorie.`);
-                return false;
-            }
-
-            const normDateFrom = processDateShortcut(s.dateFrom || '');
-            const normTimeFrom = processTimeShortcut(s.timeFrom || '');
-            if (!isValidTmsDate(normDateFrom)) {
-                alert(`Eroare: Format dată invalid la ${label}. Folosiți dd/mm/yy (sau shortcut 'n', 't+1').`);
-                return false;
-            }
-            if (!isValidTmsTime(normTimeFrom)) {
-                alert(`Eroare: Format oră invalid la ${label}. Folosiți HH:mm (sau shortcut 'n').`);
-                return false;
-            }
-
-            if (s.dateTill?.trim() || s.timeTill?.trim()) {
-                const normDateTill = processDateShortcut(s.dateTill?.trim() ? s.dateTill : normDateFrom);
-                const normTimeTill = processTimeShortcut(s.timeTill?.trim() ? s.timeTill : '23:59');
-                if (!isValidTmsDate(normDateTill) || !isValidTmsTime(normTimeTill)) {
-                    alert(`Eroare: Format 'Till' invalid la ${label}. Folosiți dd/mm/yy și HH:mm.`);
-                    return false;
-                }
-                const fromDate = parseTmsDateTime(normDateFrom, normTimeFrom);
-                const toDate = parseTmsDateTime(normDateTill, normTimeTill);
-                if (fromDate && toDate && fromDate > toDate) {
-                    alert(`Eroare la ${label}: Data 'From' nu poate fi după 'Till'!`);
-                    return false;
-                }
-            }
-
-            const start = parseTmsDateTime(normDateFrom, normTimeFrom);
-            const end = s.dateTill?.trim() || s.timeTill?.trim()
-                ? parseTmsDateTime(
-                      processDateShortcut(s.dateTill?.trim() ? s.dateTill : normDateFrom),
-                      processTimeShortcut(s.timeTill?.trim() ? s.timeTill : '23:59')
-                  )
-                : start;
-            if (previousStart && end && end < previousStart) {
-                alert(`Eroare: Programarea la ${label} se încheie înainte să înceapă Stop #${i}.`);
-                return false;
-            }
-            previousStart = start;
-        }
-        return true;
+        const first = found[0];
+        if (first.tab) setActiveTab(first.tab);
+        if (first.stopId != null) setSelectedStopId(first.stopId);
+        // După ce React afișează tabul și oprirea respectivă.
+        setTimeout(() => document.querySelector<HTMLElement>(`[data-field="${first.field}"]`)?.focus(), 0);
+        const count = new Set(found.map((issue) => issue.field)).size;
+        notifyError(`Order not saved. ${count === 1 ? '1 field needs' : `${count} fields need`} your attention.`);
+        return false;
     };
 
     const applyLoadedOrder = (order: any, logs: OrderLogItem[] = []) => {
@@ -547,6 +457,7 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
         ]);
         applyLoadedOrder(order, logs);
         setMode('VIEW');
+        setShowIssues(false);
     }, []);
 
     const handleSave = async () => {
@@ -565,8 +476,9 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
                 await loadOrderById(newOrder.id);
             }
             setMode('VIEW');
+            notifySuccess('Order saved.');
         } catch (err: unknown) {
-            alert('Eroare la salvare:\n\n' + parseApiError(err));
+            notifyError(`Order not saved. ${parseApiError(err)}`);
         }
     };
 
@@ -579,7 +491,7 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
                 const logs = await api.getOrderLogs(currentOrderId).catch(() => [] as OrderLogItem[]);
                 setOrderLogs(logs);
             } catch (err) {
-                alert('Failed to save exception: ' + parseApiError(err));
+                notifyError(`Problem not saved. ${parseApiError(err)}`);
             }
         }
     };
@@ -599,7 +511,7 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
             const found = await api.getOrders(params);
             setSearchListRows(found as SearchOrderRow[]);
             if (found.length === 0) {
-                alert('Nu a fost găsită nicio comandă pentru criteriile selectate.');
+                notify('No orders match your search. Change or clear a filter and try again.');
                 return;
             }
             const ids = found.map((o: any) => o.id);
@@ -607,7 +519,7 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
             setCurrentOrderIdx(0);
             await loadOrderById(ids[0]);
         } catch (err: unknown) {
-            alert('Search failed: ' + parseApiError(err));
+            notifyError(`Search failed. ${parseApiError(err)}`);
         }
     };
 
@@ -644,6 +556,8 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
     }, [headerData.refNumber, mode, currentOrderId]);
 
     const handleAction = async (action: string) => {
+        clearErrors();
+        if (['CREATE', 'UPDATE', 'DISCARD', 'SEARCH'].includes(action)) setShowIssues(false);
         switch (action) {
             case 'CREATE':
                 setHeaderData(createDefaultOrder());
@@ -697,11 +611,11 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
             case 'VOID': {
                 if (headerData.status !== 'VOID') {
                     if (headerData.status === 'DELIVERED' || ['INVOICED', 'PAID'].includes(headerData.invoiceStatus)) {
-                        alert('Nu puteți anula (VOID) o comandă deja livrată sau facturată.');
+                        notifyError('A delivered or invoiced order cannot be voided.');
                         return;
                     }
                     if (stops.some((s) => s.actualIn || s.actualOut)) {
-                        alert('Nu puteți anula (VOID) o comandă cu opriri deja executate.');
+                        notifyError('This order has completed stops and cannot be voided.');
                         return;
                     }
                     setHeaderData((prev) => ({
@@ -844,79 +758,127 @@ export function OrderEntry({ targetOrderId, onClearTarget }: OrderEntryProps = {
                 onAction={handleAction}
             />
 
-            <OrderHeader
-                mode={mode}
-                data={{
-                    ...headerData,
-                    addedAtDisplay: formatIsoToTms(headerData.addedAt),
-                }}
-                setData={updateHeader}
-                onToggleHold={handleToggleHold}
-                onOpenCustomer={() => setCustOpen(true)}
-                onOpenDispatch={() => setDispOpen(true)}
-                isRefDuplicate={refDuplicate}
-            />
+            {mode === 'VIEW' && !currentOrderId ? (
+                <div className="flex-1 flex flex-col items-center justify-center gap-2 bg-gray-50 text-center px-6">
+                    <h2 className="text-lg font-bold text-slate-900">No order open</h2>
+                    <p className="text-sm text-slate-600 max-w-md">
+                        Search for an existing order, start a new one, or double-click an order on the dispatch board.
+                    </p>
+                    <div className="flex gap-2 mt-3">
+                        <button
+                            type="button"
+                            onClick={() => handleAction('SEARCH')}
+                            className="h-9 px-4 text-xs font-bold rounded-md bg-blue-600 text-white hover:bg-blue-700"
+                        >
+                            Find an order
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => handleAction('CREATE')}
+                            className="h-9 px-4 text-xs font-bold rounded-md border border-gray-300 bg-white text-slate-800 hover:bg-gray-100"
+                        >
+                            Start a new order
+                        </button>
+                    </div>
+                </div>
+            ) : (
+                <div className={`flex-1 min-h-0 flex flex-col ${mode === 'VIEW' ? 'tms-view' : ''}`}>
+                    <OrderHeader
+                        mode={mode}
+                        data={{
+                            ...headerData,
+                            addedAtDisplay: formatIsoToTms(headerData.addedAt),
+                        }}
+                        setData={updateHeader}
+                        onToggleHold={handleToggleHold}
+                        onOpenCustomer={() => setCustOpen(true)}
+                        onOpenDispatch={() => setDispOpen(true)}
+                        isRefDuplicate={refDuplicate}
+                        issues={issues}
+                    />
 
-            <div className="flex items-center border-b border-gray-300 bg-white px-6">
-                <button type="button" onClick={() => setActiveTab('stops')} className={getTabClass('stops')}>
-                    Stops ({stops.length} · {totalRouteKm} km)
-                </button>
-                <button type="button" onClick={() => setActiveTab('general')} className={getTabClass('general')}>
-                    Cargo &amp; Equipment
-                </button>
-                <button type="button" onClick={() => setActiveTab('ops')} className={getTabClass('ops')}>
-                    Operations
-                </button>
-                <button type="button" onClick={() => setActiveTab('rating')} className={getTabClass('rating')}>
-                    Rating (€)
-                </button>
-                <button type="button" onClick={() => setActiveTab('history')} className={getTabClass('history')}>
-                    Audit History {currentOrderId ? `(${orderLogs.length})` : ''}
-                </button>
-            </div>
+                    {mode === 'SEARCH' ? (
+                        <p className="flex-1 bg-gray-50 px-6 py-5 text-sm text-slate-600">
+                            Fill in one or more fields above, then press Execute Search. Leave everything empty to list all
+                            orders.
+                        </p>
+                    ) : (
+                        <>
+                            <div className="flex items-center border-b border-gray-300 bg-white px-6">
+                                <button type="button" onClick={() => setActiveTab('stops')} className={getTabClass('stops')}>
+                                    Stops ({stops.length} · {totalRouteKm} km)
+                                </button>
+                                <button type="button" onClick={() => setActiveTab('general')} className={getTabClass('general')}>
+                                    Cargo &amp; Equipment
+                                </button>
+                                <button type="button" onClick={() => setActiveTab('ops')} className={getTabClass('ops')}>
+                                    Operations
+                                </button>
+                                <button type="button" onClick={() => setActiveTab('rating')} className={getTabClass('rating')}>
+                                    Rating (€)
+                                </button>
+                                <button type="button" onClick={() => setActiveTab('history')} className={getTabClass('history')}>
+                                    Audit History {currentOrderId ? `(${orderLogs.length})` : ''}
+                                </button>
+                            </div>
 
-            <div className="flex-1 overflow-hidden flex flex-col relative bg-gray-50">
-                {activeTab === 'stops' && <StopsTab mode={mode} stops={stops} setStops={setStops} />}
-                {activeTab === 'general' && (
-                    <GeneralTab
-                        mode={mode}
-                        data={headerData}
-                        updateData={updateHeader}
-                        onOpenFreight={() => setFreightOpen(true)}
-                        onOpenEquipment={() => setEquipOpen(true)}
-                        generalRefs={generalRefs}
-                        setGeneralRefs={setGeneralRefs}
-                        generalNotes={generalNotes}
-                        setGeneralNotes={setGeneralNotes}
-                    />
-                )}
-                {activeTab === 'ops' && (
-                    <OperationsTab
-                        mode={mode}
-                        data={headerData}
-                        stops={stops}
-                        updateData={updateHeader}
-                    />
-                )}
-                {activeTab === 'rating' && (
-                    <RatingTab
-                        mode={mode}
-                        data={headerData}
-                        totalRouteKm={totalRouteKm}
-                        updateData={updateHeader}
-                        ratingCharges={ratingCharges}
-                        setRatingCharges={setRatingCharges}
-                        orderLogs={orderLogs}
-                    />
-                )}
-                {activeTab === 'history' && (
-                    <HistoryTab
-                        orderId={currentOrderId}
-                        orderNumber={headerData.orderNumber}
-                        logs={orderLogs}
-                    />
-                )}
-            </div>
+                            <div className="flex-1 overflow-hidden flex flex-col relative bg-gray-50">
+                                {activeTab === 'stops' && (
+                                    <StopsTab
+                                        mode={mode}
+                                        stops={stops}
+                                        setStops={setStops}
+                                        selectedId={selectedStopId}
+                                        setSelectedId={setSelectedStopId}
+                                        issues={issues}
+                                    />
+                                )}
+                                {activeTab === 'general' && (
+                                    <GeneralTab
+                                        mode={mode}
+                                        data={headerData}
+                                        updateData={updateHeader}
+                                        issues={issues}
+                                        onOpenFreight={() => setFreightOpen(true)}
+                                        onOpenEquipment={() => setEquipOpen(true)}
+                                        generalRefs={generalRefs}
+                                        setGeneralRefs={setGeneralRefs}
+                                        generalNotes={generalNotes}
+                                        setGeneralNotes={setGeneralNotes}
+                                    />
+                                )}
+                                {activeTab === 'ops' && (
+                                    <OperationsTab
+                                        mode={mode}
+                                        data={headerData}
+                                        stops={stops}
+                                        updateData={updateHeader}
+                                    />
+                                )}
+                                {activeTab === 'rating' && (
+                                    <RatingTab
+                                        mode={mode}
+                                        data={headerData}
+                                        totalRouteKm={totalRouteKm}
+                                        issues={issues}
+                                        updateData={updateHeader}
+                                        ratingCharges={ratingCharges}
+                                        setRatingCharges={setRatingCharges}
+                                        orderLogs={orderLogs}
+                                    />
+                                )}
+                                {activeTab === 'history' && (
+                                    <HistoryTab
+                                        orderId={currentOrderId}
+                                        orderNumber={headerData.orderNumber}
+                                        logs={orderLogs}
+                                    />
+                                )}
+                            </div>
+                        </>
+                    )}
+                </div>
+            )}
 
             <FreightSelectModal
                 isOpen={isFreightOpen}

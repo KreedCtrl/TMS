@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Check, Truck } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { api } from '../../services/api';
+import { askConfirm } from '../../utils/feedback';
 
 export interface FleetSelection {
     truck: string;
@@ -58,7 +59,7 @@ export function AssetSelectModal({ isOpen, onClose, requiredEquipment, onSelect 
         }
     }, [isOpen]);
 
-    const handleConfirm = (idToUse = selectedAssetId) => {
+    const handleConfirm = async (idToUse = selectedAssetId) => {
         const pu = powerUnits.find((a) => a.id === idToUse);
         if (!pu) return;
 
@@ -69,11 +70,13 @@ export function AssetSelectModal({ isOpen, onClose, requiredEquipment, onSelect 
         const trailerType = trailer?.type || '';
 
         if (!isEquipmentCompatible(requiredEquipment, trailerType)) {
-            const proceed = window.confirm(
-                `Atenție: Comanda solicită echipament '${requiredEquipment}', iar unitatea selectată are remorcă '${
-                    trailerType || 'Fără remorcă'
-                }'. Continuați alocarea?`
-            );
+            const proceed = await askConfirm({
+                title: 'Trailer does not match',
+                message: `The order requires ${requiredEquipment}, but this unit has ${
+                    trailerType ? `a ${trailerType} trailer` : 'no trailer'
+                }.`,
+                confirmLabel: 'Assign anyway',
+            });
             if (!proceed) return;
         }
 

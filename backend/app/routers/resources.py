@@ -18,7 +18,7 @@ def _commit_or_409(db: Session, entity_label: str) -> None:
         db.rollback()
         raise HTTPException(
             status_code=409,
-            detail=f"Conflict de unicitate sau referință invalidă pentru {entity_label}: valoarea există deja sau este utilizată.",
+            detail=f"{entity_label}: this value already exists or is in use.",
         ) from exc
 
 
@@ -36,28 +36,28 @@ def _update_entity(db: Session, model_cls: Type, item_id: int, data: dict, label
 def _validate_power_unit(db: Session, item: schemas.PowerUnitCreate, exclude_id: int | None = None) -> None:
     truck = db.query(models.DbTruck).filter(models.DbTruck.id == item.truck_id).first()
     if not truck:
-        raise HTTPException(status_code=422, detail="Camionul selectat (Truck) nu există.")
+        raise HTTPException(status_code=422, detail="The selected truck does not exist.")
 
     driver1 = db.query(models.DbDriver).filter(models.DbDriver.id == item.driver_id).first()
     if not driver1:
-        raise HTTPException(status_code=422, detail="Șoferul principal selectat (Driver 1) nu există.")
+        raise HTTPException(status_code=422, detail="The selected main driver (Driver 1) does not exist.")
 
     if item.driver2_id:
         if item.driver2_id == item.driver_id:
-            raise HTTPException(status_code=422, detail="Driver 1 și Co-Driver nu pot fi aceeași persoană.")
+            raise HTTPException(status_code=422, detail="Driver 1 and the co-driver cannot be the same person.")
         driver2 = db.query(models.DbDriver).filter(models.DbDriver.id == item.driver2_id).first()
         if not driver2:
-            raise HTTPException(status_code=422, detail="Co-Driver-ul selectat nu există.")
+            raise HTTPException(status_code=422, detail="The selected co-driver does not exist.")
 
     if item.trailer_id:
         trailer = db.query(models.DbTrailer).filter(models.DbTrailer.id == item.trailer_id).first()
         if not trailer:
-            raise HTTPException(status_code=422, detail="Remorca selectată (Trailer) nu există.")
+            raise HTTPException(status_code=422, detail="The selected trailer does not exist.")
 
     if item.dispatcher_id:
         disp = db.query(models.DbDispatcher).filter(models.DbDispatcher.id == item.dispatcher_id).first()
         if not disp:
-            raise HTTPException(status_code=422, detail="Dispecerul selectat nu există.")
+            raise HTTPException(status_code=422, detail="The selected dispatcher does not exist.")
 
     if (item.status or "ACTIVE").upper() == "ACTIVE":
         q = db.query(models.DbPowerUnit).filter(models.DbPowerUnit.status == "ACTIVE")
@@ -69,23 +69,23 @@ def _validate_power_unit(db: Session, item: schemas.PowerUnitCreate, exclude_id:
             if other.truck_id == item.truck_id:
                 raise HTTPException(
                     status_code=409,
-                    detail=f"Camionul {truck.unit_number} este deja alocat pe unitatea activă '{other.name}'.",
+                    detail=f"Truck {truck.unit_number} is already used by active unit '{other.name}'.",
                 )
             if item.trailer_id and other.trailer_id == item.trailer_id:
                 raise HTTPException(
                     status_code=409,
-                    detail=f"Remorca selectată este deja alocată pe unitatea activă '{other.name}'.",
+                    detail=f"The selected trailer is already used by active unit '{other.name}'.",
                 )
             other_drivers = {d for d in (other.driver_id, other.driver2_id) if d is not None}
             if item.driver_id in other_drivers:
                 raise HTTPException(
                     status_code=409,
-                    detail=f"Șoferul '{driver1.name}' este deja alocat pe unitatea activă '{other.name}'.",
+                    detail=f"Driver '{driver1.name}' is already assigned to active unit '{other.name}'.",
                 )
             if item.driver2_id and item.driver2_id in other_drivers:
                 raise HTTPException(
                     status_code=409,
-                    detail=f"Co-Driver-ul selectat este deja alocat pe unitatea activă '{other.name}'.",
+                    detail=f"The selected co-driver is already assigned to active unit '{other.name}'.",
                 )
 
 
@@ -357,7 +357,7 @@ def delete_power_unit(item_id: int, db: Session = Depends(get_db)):
         if active_order:
             raise HTTPException(
                 status_code=409,
-                detail=f"Unitatea nu poate fi ștearsă deoarece are comanda activă #{active_order.order_number} ({active_order.status}). Dezalocați comanda mai întâi.",
+                detail=f"This unit has an active order #{active_order.order_number} ({active_order.status}). Unassign the order before deleting the unit.",
             )
 
     db.delete(db_item)

@@ -15,6 +15,7 @@ import { PreassignedOrdersModal } from '../components/modals/PreassignedOrdersMo
 import { isEquipmentCompatible } from '../components/modals/AssetSelectModal';
 import { sortableTmsMs } from '../utils/scheduleShortcuts';
 import { SmartDataGrid, type SmartColumnDef } from '../components/ui/SmartDataGrid';
+import { askConfirm, notifyError } from '../utils/feedback';
 
 interface DispatchBoardProps {
     onOpenOrder?: (orderId: number) => void;
@@ -154,20 +155,23 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
     const handleAssignUnit = async () => {
         if (!selectedOrder || !selectedPowerUnit) return;
         if (selectedOrder.isHold || selectedOrder.is_hold) {
-            alert(
-                `Comanda #${selectedOrder.orderNumber || selectedOrder.order_number} este pe ON HOLD (${
-                    selectedOrder.holdReason || selectedOrder.hold_reason || ''
-                }) și nu poate fi alocată.`
+            const reason = selectedOrder.holdReason || selectedOrder.hold_reason;
+            notifyError(
+                `Order #${selectedOrder.orderNumber || selectedOrder.order_number} is on hold${
+                    reason ? ` (${reason})` : ''
+                } and cannot be assigned.`
             );
             return;
         }
         const reqEq = selectedOrder.equipmentRequired || selectedOrder.equipment_required;
         if (!isEquipmentCompatible(reqEq, selectedPowerUnit.trailerType)) {
-            const ok = window.confirm(
-                `Atenție: Comanda cere echipament '${reqEq}', dar unitatea ${selectedPowerUnit.truck} are remorcă '${
-                    selectedPowerUnit.trailerType || 'Fără remorcă'
-                }'. Continuați alocarea?`
-            );
+            const ok = await askConfirm({
+                title: 'Trailer does not match',
+                message: `The order requires ${reqEq}, but unit ${selectedPowerUnit.truck} has ${
+                    selectedPowerUnit.trailerType ? `a ${selectedPowerUnit.trailerType} trailer` : 'no trailer'
+                }.`,
+                confirmLabel: 'Assign anyway',
+            });
             if (!ok) return;
         }
         try {
@@ -178,7 +182,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             setSelectedOrderId(null);
             await loadBoardData();
         } catch (err: unknown) {
-            alert(`Alocare eșuată: ${parseApiError(err)}`);
+            notifyError(`Unit not assigned. ${parseApiError(err)}`);
         }
     };
 
@@ -189,7 +193,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             if (orderIdToUnassign === selectedOrderId) setSelectedOrderId(null);
             await loadBoardData();
         } catch (err: unknown) {
-            alert(`Dezalocare eșuată: ${parseApiError(err)}`);
+            notifyError(`Unit not unassigned. ${parseApiError(err)}`);
         }
     };
 
@@ -332,21 +336,21 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             },
             {
                 id: 'customer',
-                label: 'Client / Speditor',
+                label: 'Customer / Forwarder',
                 defaultWidth: 195,
                 sortValue: (o) => o.customer || '',
                 render: (o) => <span className="font-semibold text-slate-800">{o.customer || '—'}</span>,
             },
             {
                 id: 'origin',
-                label: 'Origine (EU)',
+                label: 'Origin',
                 defaultWidth: 175,
                 sortValue: (o) => formatEuStopShort(getSortedStops(o)[0]),
                 render: (o) => <span className="font-medium text-slate-700">{formatEuStopShort(getSortedStops(o)[0])}</span>,
             },
             {
                 id: 'destination',
-                label: 'Destinație (EU)',
+                label: 'Destination',
                 defaultWidth: 175,
                 sortValue: (o) => {
                     const s = getSortedStops(o);
@@ -391,7 +395,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             },
             {
                 id: 'equipment',
-                label: 'Remorcă',
+                label: 'Trailer type',
                 defaultWidth: 112,
                 sortValue: (o) => o.equipmentRequired || o.equipment_required || '',
                 render: (o) => (
@@ -402,7 +406,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             },
             {
                 id: 'puSched',
-                label: 'Încărcare (PU)',
+                label: 'Pickup (PU)',
                 defaultWidth: 152,
                 dataType: 'number',
                 sortValue: (o) => getStopSchedule(getSortedStops(o)[0]).ms,
@@ -418,7 +422,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             },
             {
                 id: 'delSched',
-                label: 'Descărcare (DEL)',
+                label: 'Delivery (DEL)',
                 defaultWidth: 152,
                 dataType: 'number',
                 sortValue: (o) => {
@@ -438,7 +442,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             },
             {
                 id: 'unit',
-                label: 'Camion / Rem.',
+                label: 'Truck / Trailer',
                 defaultWidth: 138,
                 sortValue: (o) => o.truck || '',
                 render: (o) => (
@@ -449,14 +453,14 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             },
             {
                 id: 'driver',
-                label: 'Șofer',
+                label: 'Driver',
                 defaultWidth: 148,
                 sortValue: (o) => o.driver1 || '',
                 render: (o) => <span className="font-medium text-slate-700">{o.driver1 || '—'}</span>,
             },
             {
                 id: 'dispatcher',
-                label: 'Dispecer',
+                label: 'Dispatcher',
                 defaultWidth: 132,
                 sortValue: (o) => o.dispatcher || '',
                 render: (o) => <span className="text-slate-600">{o.dispatcher || '—'}</span>,
@@ -469,14 +473,14 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
         () => [
             {
                 id: 'truck',
-                label: 'Camion',
+                label: 'Truck',
                 defaultWidth: 115,
                 sortValue: (r) => r.Tnum,
                 render: (r) => <span className="font-bold text-blue-600">{r.Tnum}</span>,
             },
             {
                 id: 'trailer',
-                label: ' Semiremorcă',
+                label: 'Trailer',
                 defaultWidth: 155,
                 sortValue: (r) => r.TrlNum,
                 render: (r) => (
@@ -487,7 +491,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             },
             {
                 id: 'drivers',
-                label: 'Echipaj Șoferi',
+                label: 'Drivers',
                 defaultWidth: 185,
                 sortValue: (r) => r.drv1?.name || '',
                 render: (r) => (
@@ -499,14 +503,14 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             },
             {
                 id: 'dispatcher',
-                label: 'Dispecer',
+                label: 'Dispatcher',
                 defaultWidth: 140,
                 sortValue: (r) => r.disp?.name || '',
                 render: (r) => <span className="text-slate-700">{r.disp ? r.disp.name : '—'}</span>,
             },
             {
                 id: 'currentOrder',
-                label: 'Comandă Activă',
+                label: 'Active order',
                 defaultWidth: 145,
                 sortValue: (r) =>
                     r.associatedOrder ? r.associatedOrder.orderNumber || r.associatedOrder.order_number || '' : '',
@@ -527,7 +531,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             },
             {
                 id: 'status',
-                label: 'Status Unitate',
+                label: 'Unit status',
                 defaultWidth: 132,
                 sortValue: (r) => r.activeStatus,
                 render: (r) => (
@@ -546,7 +550,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             },
             {
                 id: 'progress',
-                label: 'Stopuri',
+                label: 'Stops',
                 defaultWidth: 90,
                 dataType: 'number',
                 align: 'center',
@@ -559,14 +563,14 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
             },
             {
                 id: 'nextStop',
-                label: 'Următorul Stop (EU)',
+                label: 'Next stop',
                 defaultWidth: 230,
                 sortValue: (r) => r.nextStopLabel,
                 render: (r) => <span className="font-medium text-slate-700">{r.nextStopLabel}</span>,
             },
             {
                 id: 'nextSched',
-                label: 'Programare Stop',
+                label: 'Stop schedule',
                 defaultWidth: 150,
                 dataType: 'number',
                 sortValue: (r) => r.nextSchedMs,
@@ -589,7 +593,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
     if (loading) {
         return (
             <div className="flex h-full items-center justify-center bg-gray-50 text-xs text-gray-500 font-bold uppercase tracking-wider">
-                Sincronizare panou operațional...
+                Loading dispatch board...
             </div>
         );
     }
@@ -637,7 +641,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
                             </button>
                             {selectedOrder && (
                                 <span className="px-2.5 py-1 rounded-md bg-blue-100 text-blue-800 border border-blue-300 text-[11px] font-extrabold">
-                                    Selectat: #{selectedOrder.orderNumber || selectedOrder.order_number}
+                                    Selected: #{selectedOrder.orderNumber || selectedOrder.order_number}
                                 </span>
                             )}
                         </div>
@@ -653,14 +657,14 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
                         />
                         <input
                             type="text"
-                            placeholder="Dispecer..."
+                            placeholder="Dispatcher..."
                             className={filterInputClass}
                             value={dispatcherFilter}
                             onChange={(e) => setDispatcherFilter(e.target.value)}
                         />
                         <input
                             type="text"
-                            placeholder="Client / Speditor..."
+                            placeholder="Customer..."
                             className={`${filterInputClass} w-36`}
                             value={brokerFilter}
                             onChange={(e) => setBrokerFilter(e.target.value)}
@@ -670,7 +674,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
                             value={statusFilter}
                             onChange={(e) => setStatusFilter(e.target.value)}
                         >
-                            <option value="">Status: Toate Active</option>
+                            <option value="">Status: all active</option>
                             <option value="AVAILABLE">AVAILABLE</option>
                             <option value="PREASSIGNED">PREASSIGNED</option>
                             <option value="IN PROGRESS">IN PROGRESS</option>
@@ -678,17 +682,17 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
                         <button
                             type="button"
                             onClick={() => setOrdersResetCounter((c) => c + 1)}
-                            title="Resetează ordinea și lățimea coloanelor"
+                            title="Reset column order and widths"
                             className="px-2.5 h-8 text-xs font-semibold border border-gray-300 rounded-md bg-white text-slate-600 hover:bg-gray-100 inline-flex items-center gap-1"
                         >
-                            <RotateCcw size={13} /> Coloane
+                            <RotateCcw size={13} /> Columns
                         </button>
                     </div>
                 </div>
 
                 <SmartDataGrid
                     storageKey="tms_grid_orders_eu_v1"
-                    caption="Planificare comenzi de transport activ"
+                    caption="Active transport orders"
                     columns={orderColumns}
                     rows={filteredOrders}
                     getRowKey={(o) => o.id}
@@ -696,7 +700,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
                     isRowHold={(o) => !!(o.isHold || o.is_hold)}
                     onRowClick={(o) => setSelectedOrderId(o.id)}
                     onRowDoubleClick={(o) => onOpenOrder && onOpenOrder(o.id)}
-                    emptyMessage="Nicio comandă activă nu corespunde filtrelor curente."
+                    emptyMessage="No active orders match these filters."
                     resetTrigger={ordersResetCounter}
                 />
             </div>
@@ -734,11 +738,11 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
                                 onClick={() => setIsHistoryModalOpen(true)}
                                 className={`${actionBtnClass} bg-slate-700 text-white hover:bg-slate-800`}
                             >
-                                <History size={14} /> Istoric Curse
+                                <History size={14} /> Load History
                             </button>
                             {selectedPowerUnit && (
                                 <span className="px-2.5 py-1 rounded-md bg-blue-100 text-blue-800 border border-blue-300 text-[11px] font-extrabold">
-                                    Unitate: {selectedPowerUnit.truck}
+                                    Unit: {selectedPowerUnit.truck}
                                 </span>
                             )}
                         </div>
@@ -747,28 +751,28 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
                     <div className="flex items-center gap-2 flex-wrap">
                         <input
                             type="text"
-                            placeholder="Camion #"
+                            placeholder="Truck #"
                             className={`${filterInputClass} w-28`}
                             value={puTrkFilter}
                             onChange={(e) => setPuTrkFilter(e.target.value)}
                         />
                         <input
                             type="text"
-                            placeholder="Remorcă #"
+                            placeholder="Trailer #"
                             className={`${filterInputClass} w-28`}
                             value={puTrlFilter}
                             onChange={(e) => setPuTrlFilter(e.target.value)}
                         />
                         <input
                             type="text"
-                            placeholder="Șofer..."
+                            placeholder="Driver..."
                             className={filterInputClass}
                             value={puDriverFilter}
                             onChange={(e) => setPuDriverFilter(e.target.value)}
                         />
                         <input
                             type="text"
-                            placeholder="Dispecer..."
+                            placeholder="Dispatcher..."
                             className={filterInputClass}
                             value={puDispatcherFilter}
                             onChange={(e) => setPuDispatcherFilter(e.target.value)}
@@ -778,7 +782,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
                             value={puStatusFilter}
                             onChange={(e) => setPuStatusFilter(e.target.value)}
                         >
-                            <option value="">Status: Toate</option>
+                            <option value="">Status: all</option>
                             <option value="AVAILABLE">AVAILABLE</option>
                             <option value="PREASSIGNED">PREASSIGNED</option>
                             <option value="IN PROGRESS">IN PROGRESS</option>
@@ -786,17 +790,17 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
                         <button
                             type="button"
                             onClick={() => setFleetResetCounter((c) => c + 1)}
-                            title="Resetează ordinea și lățimea coloanelor"
+                            title="Reset column order and widths"
                             className="px-2.5 h-8 text-xs font-semibold border border-gray-300 rounded-md bg-white text-slate-600 hover:bg-gray-100 inline-flex items-center gap-1"
                         >
-                            <RotateCcw size={13} /> Coloane
+                            <RotateCcw size={13} /> Columns
                         </button>
                     </div>
                 </div>
 
                 <SmartDataGrid
                     storageKey="tms_grid_fleet_eu_v1"
-                    caption="Flota activă de capete tractor și semiremorci"
+                    caption="Active tractors and trailers"
                     columns={fleetColumns}
                     rows={filteredFleetRows}
                     getRowKey={(r) => r.id}
@@ -806,7 +810,7 @@ export function DispatchBoard({ onOpenOrder }: DispatchBoardProps = {}) {
                         setSelectedUnitId(r.id);
                         setIsDispatchModalOpen(true);
                     }}
-                    emptyMessage="Nicio unitate de transport nu corespunde filtrelor curente."
+                    emptyMessage="No units match these filters."
                     resetTrigger={fleetResetCounter}
                 />
             </div>

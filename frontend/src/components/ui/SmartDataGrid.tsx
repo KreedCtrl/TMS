@@ -81,7 +81,7 @@ export function SmartDataGrid<T>({
     isRowHold,
     onRowClick,
     onRowDoubleClick,
-    emptyMessage = 'Nicio înregistrare găsită.',
+    emptyMessage = 'No records found.',
     defaultSort = null,
     resetTrigger = 0,
 }: SmartDataGridProps<T>) {
@@ -109,7 +109,7 @@ export function SmartDataGrid<T>({
             }
             setGridState({ order: defaultOrder, widths: defaultWidths });
             setSortState(defaultSort);
-            setStatusMessage('Configurația coloanelor a fost resetată.');
+            setStatusMessage('Column layout reset.');
         }
     }, [resetTrigger, storageKey, columns, defaultSort]);
 
@@ -159,7 +159,7 @@ export function SmartDataGrid<T>({
         const nextDirection: 'ascending' | 'descending' =
             sortState?.columnId === col.id && sortState.direction === 'ascending' ? 'descending' : 'ascending';
         setSortState({ columnId: col.id, direction: nextDirection });
-        setStatusMessage(`Sortat după ${col.label}, ${nextDirection}, ${rows.length} rânduri`);
+        setStatusMessage(`Sorted by ${col.label}, ${nextDirection}, ${rows.length} rows`);
     };
 
     const handleResizeStart = (e: React.MouseEvent, col: SmartColumnDef<T>) => {
@@ -296,14 +296,14 @@ export function SmartDataGrid<T>({
                                             draggedColIdRef.current = null;
                                             setDragOverColId(null);
                                         }}
-                                        className={`relative border-r border-gray-300/80 last:border-r-0 p-0 font-bold text-slate-700 uppercase tracking-wider text-[11px] transition-colors ${
+                                        className={`relative border-r border-gray-300/80 last:border-r-0 p-0 font-bold text-slate-700 text-xs transition-colors group/col ${
                                             dragOverColId === col.id ? 'bg-blue-100/80' : ''
                                         }`}
                                     >
-                                        <div className="flex items-center min-h-[32px] pr-2">
+                                        <div className="flex items-stretch min-h-[36px] pr-1.5">
                                             <span
-                                                className="pl-1.5 pr-0.5 text-gray-400 hover:text-gray-600 cursor-grab active:cursor-grabbing shrink-0"
-                                                title="Trageți pentru a reordona coloana"
+                                                className="absolute left-0 inset-y-0 z-10 flex items-center text-gray-500 bg-slate-100 cursor-grab active:cursor-grabbing opacity-0 group-hover/col:opacity-100"
+                                                title="Drag to reorder column"
                                                 aria-hidden="true"
                                             >
                                                 <GripVertical size={12} />
@@ -312,9 +312,9 @@ export function SmartDataGrid<T>({
                                                 <button
                                                     type="button"
                                                     onClick={() => handleSortClick(col)}
-                                                    className={`flex-1 min-h-[30px] px-1.5 py-1 flex items-center gap-1.5 font-bold uppercase tracking-wider text-[11px] text-slate-700 hover:text-blue-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-blue-500 truncate ${alignClass}`}
+                                                    className={`flex-1 min-w-0 pl-2.5 py-1 flex items-center gap-1 font-bold text-xs text-slate-700 hover:text-blue-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-blue-500 ${alignClass}`}
                                                 >
-                                                    <span className="truncate">{col.label}</span>
+                                                    <span className="whitespace-normal leading-tight">{col.label}</span>
                                                     <svg
                                                         aria-hidden="true"
                                                         viewBox="0 0 12 12"
@@ -330,7 +330,7 @@ export function SmartDataGrid<T>({
                                                 </button>
                                             ) : (
                                                 <span
-                                                    className={`flex-1 min-h-[30px] px-1.5 py-1 flex items-center font-bold uppercase tracking-wider text-[11px] text-slate-700 truncate ${alignClass}`}
+                                                    className={`flex-1 min-w-0 pl-2.5 py-1 flex items-center whitespace-normal leading-tight ${alignClass}`}
                                                 >
                                                     {col.label}
                                                 </span>
@@ -339,7 +339,7 @@ export function SmartDataGrid<T>({
 
                                         <div
                                             onMouseDown={(e) => handleResizeStart(e, col)}
-                                            title="Trageți marginea pentru redimensionare"
+                                            title="Drag the edge to resize"
                                             aria-hidden="true"
                                             className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize hover:bg-blue-500/60 active:bg-blue-600 z-20"
                                         />

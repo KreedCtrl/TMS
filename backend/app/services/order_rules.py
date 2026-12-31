@@ -39,25 +39,25 @@ def validate_status(
 ) -> None:
     """Verifică statusul cerut la salvare. `old_status=None` înseamnă comandă nouă."""
     if new_status not in ORDER_STATUSES:
-        _reject(f"Status necunoscut: '{new_status}'.")
+        _reject(f"Unknown status: '{new_status}'.")
     if new_status != old_status:
         allowed = {"AVAILABLE", "PREASSIGNED", "VOID"} if old_status is None else SAVE_TRANSITIONS.get(old_status, set())
         if new_status not in allowed:
             _reject(
-                f"Statusul nu poate trece din {old_status or 'NEW'} în {new_status} prin salvare. "
-                "Folosiți Dispatch Console."
+                f"The status cannot change from {old_status or 'NEW'} to {new_status} by saving the order. "
+                "Use the Dispatch Console."
             )
         if has_executed_stops:
-            _reject("Comanda are timpi reali înregistrați, deci statusul se schimbă doar din Dispatch Console.")
+            _reject("This order has recorded stop times, so its status changes only from the Dispatch Console.")
     if new_status in {"PREASSIGNED", "IN PROGRESS"} and not truck:
-        _reject(f"Statusul {new_status} necesită un camion alocat.")
+        _reject(f"Status {new_status} requires an assigned truck.")
 
 
 def validate_invoice_status(invoice_status: str, order_status: str) -> None:
     if invoice_status not in INVOICE_STATUSES:
-        _reject(f"Status de facturare necunoscut: '{invoice_status}'.")
+        _reject(f"Unknown invoice status: '{invoice_status}'.")
     if invoice_status != "UNBILLABLE" and order_status != "DELIVERED":
-        _reject("Doar o comandă livrată (DELIVERED) poate fi facturată.")
+        _reject("Only a DELIVERED order can be invoiced.")
 
 
 def ensure_no_other_active_trip(db: Session, truck: Optional[str], order_id: int) -> None:
@@ -75,7 +75,7 @@ def ensure_no_other_active_trip(db: Session, truck: Optional[str], order_id: int
     if active:
         raise HTTPException(
             status_code=409,
-            detail=f"Camionul {truck} are deja cursa activă #{active.order_number}. Finalizați-o mai întâi.",
+            detail=f"Truck {truck} already has active load #{active.order_number}. Finish it first.",
         )
 
 
@@ -117,8 +117,8 @@ def ensure_schedule_is_free(db: Session, truck: Optional[str], window: Optional[
                 detail={
                     "code": "SCHEDULE_OVERLAP",
                     "message": (
-                        f"Camionul {truck} are deja comanda #{other.order_number} între "
-                        f"{other_window[0]:%d/%m/%y %H:%M} și {other_window[1]:%d/%m/%y %H:%M}."
+                        f"Truck {truck} already has order #{other.order_number} between "
+                        f"{other_window[0]:%d/%m/%y %H:%M} and {other_window[1]:%d/%m/%y %H:%M}."
                     ),
                 },
             )

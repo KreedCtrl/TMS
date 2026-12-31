@@ -4,6 +4,8 @@ import { OrderEntry } from './pages/OrderEntry';
 import { Resources } from './pages/Resources';
 import { DispatchBoard } from './pages/DispatchBoard';
 import { SettingsPage } from './pages/SettingsPage';
+import { FeedbackHost } from './components/ui/FeedbackHost';
+import { clearErrors } from './utils/feedback';
 import { ThemeProvider } from './utils/theme';
 
 export type NavPage = 'ORDER_ENTRY' | 'DISPATCH_BOARD' | 'RESOURCES' | 'SETTINGS';
@@ -13,6 +15,7 @@ function App() {
     const [targetOrderId, setTargetOrderId] = useState<number | null>(null);
 
     const handleNavigate = (page: NavPage, orderId: number | null = null) => {
+        clearErrors();
         setActivePage(page);
         setTargetOrderId(orderId);
     };
@@ -38,6 +41,7 @@ function App() {
                     {activePage === 'SETTINGS' && <SettingsPage />}
                 </div>
             </div>
+            <FeedbackHost />
         </ThemeProvider>
     );
 }

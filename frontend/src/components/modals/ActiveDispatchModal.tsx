@@ -252,7 +252,7 @@ export function ActiveDispatchModal({
     const fillOutPlusHours = (hours: number) => {
         const base = parseTmsDateTime(inDate, inTime);
         if (!base) {
-            setErrorMsg("Completați mai întâi 'Sosire (Actual In)' pentru a adăuga automat ore la plecare.");
+            setErrorMsg('Enter the arrival time first, then add hours to it.');
             return;
         }
         const target = new Date(base.getTime() + hours * 3600 * 1000);
@@ -280,19 +280,19 @@ export function ActiveDispatchModal({
         setOutTime(normOutTime);
 
         if ((normInDate && !normInTime) || (!normInDate && normInTime)) {
-            setErrorMsg("Completați atât data (dd/mm/yy) cât și ora (HH:mm) pentru 'Sosire (Actual In)'.");
+            setErrorMsg('Enter both date (dd/mm/yy) and time (HH:mm) for the arrival.');
             return;
         }
         if ((normOutDate && !normOutTime) || (!normOutDate && normOutTime)) {
-            setErrorMsg("Completați atât data (dd/mm/yy) cât și ora (HH:mm) pentru 'Plecare (Actual Out)'.");
+            setErrorMsg('Enter both date (dd/mm/yy) and time (HH:mm) for the departure.');
             return;
         }
         if (normInDate && (!isValidTmsDate(normInDate) || !isValidTmsTime(normInTime))) {
-            setErrorMsg("Format invalid la 'Sosire'. Folosiți dd/mm/yy și HH:mm (ex: 27/11/26 și 08:30).");
+            setErrorMsg('Arrival is not valid. Use dd/mm/yy and HH:mm, e.g. 27/11/26 and 08:30.');
             return;
         }
         if (normOutDate && (!isValidTmsDate(normOutDate) || !isValidTmsTime(normOutTime))) {
-            setErrorMsg("Format invalid la 'Plecare'. Folosiți dd/mm/yy și HH:mm (ex: 27/11/26 și 10:15).");
+            setErrorMsg('Departure is not valid. Use dd/mm/yy and HH:mm, e.g. 27/11/26 and 10:15.');
             return;
         }
 
@@ -300,7 +300,7 @@ export function ActiveDispatchModal({
         const finalOut = normOutDate ? combineDateTime(normOutDate, normOutTime) : null;
 
         if (finalOut && !finalIn) {
-            setErrorMsg('Nu puteți înregistra Plecarea (Check-Out) fără Sosire (Check-In).');
+            setErrorMsg('Record the arrival before the departure.');
             return;
         }
 
@@ -308,7 +308,7 @@ export function ActiveDispatchModal({
             const inMs = dateTimeToMs(normInDate, normInTime);
             const outMs = dateTimeToMs(normOutDate, normOutTime);
             if (!Number.isNaN(inMs) && !Number.isNaN(outMs) && outMs < inMs) {
-                setErrorMsg("'Plecare (Actual Out)' nu poate fi cronologic înainte de 'Sosire (Actual In)'.");
+                setErrorMsg('The departure cannot be earlier than the arrival.');
                 return;
             }
         }
@@ -317,14 +317,14 @@ export function ActiveDispatchModal({
             const prevStop = viewedStops[stopIndex - 1];
             const prevOut = prevStop?.actualOut || prevStop?.actual_out;
             if (!prevOut) {
-                setErrorMsg(`Stopul anterior (#${stopIndex}) nu are încă Plecare (Check-Out) înregistrată.`);
+                setErrorMsg(`Stop #${stopIndex} has no recorded departure yet.`);
                 return;
             }
             const prevMs = dateTimeToMs(prevOut);
             const currInMs = dateTimeToMs(normInDate, normInTime);
             if (!Number.isNaN(prevMs) && !Number.isNaN(currInMs) && currInMs < prevMs) {
                 setErrorMsg(
-                    `Sosirea (${finalIn}) nu poate fi înaintea plecării de la Stop #${stopIndex} (${prevOut}).`
+                    `The arrival (${finalIn}) cannot be earlier than the departure from stop #${stopIndex} (${prevOut}).`
                 );
                 return;
             }
@@ -337,7 +337,7 @@ export function ActiveDispatchModal({
             setErrorMsg('');
             await onRefresh();
         } catch (err: unknown) {
-            setErrorMsg('Eroare la salvare: ' + parseApiError(err));
+            setErrorMsg('Times not saved. ' + parseApiError(err));
         } finally {
             setSaving(false);
         }
@@ -366,20 +366,20 @@ export function ActiveDispatchModal({
         <Modal
             isOpen={isOpen}
             onClose={onClose}
-            title={`Dispatch & Execution Console — Camion ${unitTruck}`}
+            title={`Dispatch & Execution Console — Truck ${unitTruck}`}
             size="2xl"
         >
             <div className="flex flex-col h-[720px] max-h-[84vh] bg-gray-100">
-                {/* 1. UNIT ASSET BAR + LOAD CHAIN ("CE A FOST -> CE FACE -> CE ARE PREASSIGNED") */}
+                {/* 1. UNIT ASSET BAR + LOAD CHAIN (LAST -> CURRENT -> PREASSIGNED) */}
                 <div className="bg-white border-b border-gray-300 px-5 py-3.5 shrink-0 space-y-3 shadow-sm">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-4 text-xs">
                             <div className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-blue-50 border border-blue-200">
                                 <Truck size={15} className="text-blue-600" />
-                                <span className="font-extrabold text-slate-900">Camion {unitTruck}</span>
+                                <span className="font-extrabold text-slate-900">Truck {unitTruck}</span>
                                 <span className="text-gray-400">|</span>
                                 <span className="font-semibold text-slate-700">
-                                    Remorcă:{' '}
+                                    Trailer:{' '}
                                     {powerUnit.trailer
                                         ? `${powerUnit.trailer} (${powerUnit.trailerType || 'EU'})`
                                         : 'Solo'}
@@ -388,7 +388,7 @@ export function ActiveDispatchModal({
                             <div className="flex items-center gap-1.5 text-slate-700 font-semibold">
                                 <User size={14} className="text-gray-400" />
                                 <span>
-                                    {powerUnit.driver1 || 'Fără șofer'}
+                                    {powerUnit.driver1 || 'No driver'}
                                     {powerUnit.driver2 ? ` + ${powerUnit.driver2}` : ''}
                                 </span>
                             </div>
@@ -403,7 +403,7 @@ export function ActiveDispatchModal({
                                 }}
                                 className="px-3 py-1.5 rounded-md border border-gray-300 bg-white hover:bg-gray-50 text-xs font-bold text-blue-700 inline-flex items-center gap-1.5"
                             >
-                                <ExternalLink size={13} /> Deschide #{viewedOrder.orderNumber || viewedOrder.order_number} în Order Entry
+                                <ExternalLink size={13} /> Open #{viewedOrder.orderNumber || viewedOrder.order_number} in Order Entry
                             </button>
                         )}
                     </div>
@@ -411,7 +411,7 @@ export function ActiveDispatchModal({
                     {/* CONNECTED LOAD CHAIN STRIP */}
                     <div>
                         <div className="text-[10px] font-extrabold uppercase tracking-wider text-gray-500 mb-1.5">
-                            Lanțul de Curse al Unității (Istoric recent → Cursă activă → Preassigned)
+                            Unit load chain (last delivered → active → preassigned)
                         </div>
                         <div className="flex items-stretch gap-2 overflow-x-auto pb-1">
                             {/* PAST: Last Delivered Load */}
@@ -430,7 +430,7 @@ export function ActiveDispatchModal({
                                 >
                                     <div className="flex items-center justify-between gap-1 mb-1">
                                         <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1">
-                                            <CheckCircle2 size={10} /> Ce a fost (Livrat)
+                                            <CheckCircle2 size={10} /> Last delivered
                                         </span>
                                         <span className="text-xs font-extrabold text-slate-800">
                                             #{lastDeliveredOrder.orderNumber || lastDeliveredOrder.order_number}
@@ -448,8 +448,8 @@ export function ActiveDispatchModal({
                                 </button>
                             ) : (
                                 <div className="min-w-[180px] p-2.5 rounded-lg border border-dashed border-gray-300 bg-gray-50 flex flex-col justify-center text-[11px] text-gray-400 shrink-0">
-                                    <span className="font-bold uppercase text-[9px]">Ce a fost</span>
-                                    <span>Fără cursă anterioară livrată</span>
+                                    <span className="font-bold uppercase text-[9px]">Last delivered</span>
+                                    <span>No delivered load yet</span>
                                 </div>
                             )}
 
@@ -480,8 +480,8 @@ export function ActiveDispatchModal({
                                             }`}
                                         >
                                             {primaryOrder.status === 'IN PROGRESS'
-                                                ? '● Ce face acum (Activ)'
-                                                : '▶ Urmează să înceapă'}
+                                                ? '● Active now'
+                                                : '▶ Up next'}
                                         </span>
                                         <span className="text-xs font-extrabold text-blue-700">
                                             #{primaryOrder.orderNumber || primaryOrder.order_number}
@@ -501,9 +501,9 @@ export function ActiveDispatchModal({
                             ) : (
                                 <div className="min-w-[220px] p-2.5 rounded-lg border-2 border-dashed border-emerald-300 bg-emerald-50/60 flex flex-col justify-center text-xs shrink-0">
                                     <span className="font-extrabold text-emerald-800 uppercase text-[10px]">
-                                        ● Unitate Disponibilă (AVAILABLE)
+                                        ● Unit available
                                     </span>
-                                    <span className="text-[11px] text-gray-600">Nicio cursă activă alocată momentan</span>
+                                    <span className="text-[11px] text-gray-600">No active load assigned</span>
                                 </div>
                             )}
 
@@ -555,7 +555,7 @@ export function ActiveDispatchModal({
                                     </div>
                                     <div className="min-w-[185px] p-2.5 rounded-lg border border-dashed border-gray-300 bg-gray-50 flex flex-col justify-center text-[11px] text-gray-400 shrink-0">
                                         <span className="font-bold uppercase text-[9px]">Preassigned</span>
-                                        <span>Nicio cursă următoare în coadă</span>
+                                        <span>No loads in the queue</span>
                                     </div>
                                 </>
                             )}
@@ -569,10 +569,10 @@ export function ActiveDispatchModal({
                         <div className="h-full flex flex-col items-center justify-center text-center text-gray-500 py-16">
                             <Truck size={36} className="text-gray-400 mb-2" />
                             <p className="text-sm font-bold text-slate-700">
-                                Această unitate nu are curse active sau istorice înregistrate.
+                                This unit has no active or past loads.
                             </p>
                             <p className="text-xs text-gray-500 mt-1">
-                                Selectați o comandă din tabelul Order Planning și apăsați „Assign Unit”.
+                                Select an order in Order Planning and press Assign Unit.
                             </p>
                         </div>
                     ) : (
@@ -581,13 +581,13 @@ export function ActiveDispatchModal({
                             {!isViewingPrimary && (
                                 <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 flex items-center justify-between gap-3 text-xs">
                                     <div className="font-semibold text-amber-800">
-                                        Vizualizați cursa{' '}
+                                        You are viewing load{' '}
                                         <span className="font-extrabold">
                                             #{viewedOrder.orderNumber || viewedOrder.order_number} ({viewedOrder.status})
                                         </span>{' '}
-                                        din lanțul camionului.
+                                        from this truck&apos;s chain.
                                         {viewedOrder.status === 'PREASSIGNED' && primaryOrder
-                                            ? ` Finalizați mai întâi cursa activă #${primaryOrder.orderNumber || primaryOrder.order_number} pentru a înregistra timpi aici.`
+                                            ? ` Finish the active load #${primaryOrder.orderNumber || primaryOrder.order_number} before recording times here.`
                                             : ''}
                                     </div>
                                     {primaryOrder && (
@@ -599,7 +599,7 @@ export function ActiveDispatchModal({
                                             }}
                                             className="px-3 py-1.5 rounded-md bg-blue-600 text-white font-bold hover:bg-blue-700 shrink-0"
                                         >
-                                            Revino la cursa activă #{primaryOrder.orderNumber || primaryOrder.order_number}
+                                            Back to active load #{primaryOrder.orderNumber || primaryOrder.order_number}
                                         </button>
                                     )}
                                 </div>
@@ -663,15 +663,15 @@ export function ActiveDispatchModal({
                                                         <Navigation size={15} />
                                                         {manualEditStopId === stop.id ? (
                                                             <span>
-                                                                CORECTARE TIMPI — STOP #{idx + 1} ({stopType})
+                                                                CORRECT TIMES: STOP #{idx + 1} ({stopType})
                                                             </span>
                                                         ) : isArrived ? (
                                                             <span>
-                                                                ȘOFER LA RAMPĂ (CHECK-IN LA {actualInVal}) — URMEAZĂ PLECARE (CHECK-OUT)
+                                                                DRIVER AT RAMP (CHECKED IN {actualInVal}), CHECK-OUT NEXT
                                                             </span>
                                                         ) : (
                                                             <span>
-                                                                URMĂTORUL STOP PE RUTĂ (#{idx + 1} · {stopType}) — AȘTEAPTĂ SOSIRE (CHECK-IN)
+                                                                NEXT STOP (#{idx + 1} · {stopType}), WAITING FOR CHECK-IN
                                                             </span>
                                                         )}
                                                     </div>
@@ -682,7 +682,7 @@ export function ActiveDispatchModal({
                                                             onClick={() => setManualEditStopId(null)}
                                                             className="px-2.5 py-0.5 rounded bg-white/20 hover:bg-white/30 text-white text-[11px]"
                                                         >
-                                                            Închide editarea
+                                                            Close editing
                                                         </button>
                                                     )}
                                                 </div>
@@ -734,7 +734,7 @@ export function ActiveDispatchModal({
                                                                 <div className="flex items-center justify-between gap-2">
                                                                     <span className="text-gray-500 font-semibold inline-flex items-center gap-1">
                                                                         <Calendar size={13} className="text-blue-600" />
-                                                                        Fereastră programată:
+                                                                        Scheduled window:
                                                                     </span>
                                                                     <span className="font-mono font-bold text-slate-900">
                                                                         {schedFrom}
@@ -745,10 +745,10 @@ export function ActiveDispatchModal({
                                                                 {idx > 0 && (
                                                                     <div className="flex items-center justify-between gap-2 pt-1 border-t border-gray-200">
                                                                         <span className="text-gray-500 font-semibold">
-                                                                            Plecare Stop #{idx}:
+                                                                            Departed stop #{idx}:
                                                                         </span>
                                                                         <span className="font-mono font-bold text-emerald-700">
-                                                                            {prevOutVal || 'Neînregistrat'}
+                                                                            {prevOutVal || 'Not recorded'}
                                                                         </span>
                                                                     </div>
                                                                 )}
@@ -756,7 +756,7 @@ export function ActiveDispatchModal({
                                                                 {(stop.contactName || stop.contact_name || stop.phone) && (
                                                                     <div className="flex items-center justify-between gap-2 pt-1 border-t border-gray-200">
                                                                         <span className="text-gray-500 font-semibold inline-flex items-center gap-1">
-                                                                            <Phone size={12} /> Contact rampă:
+                                                                            <Phone size={12} /> Ramp contact:
                                                                         </span>
                                                                         <span className="font-semibold text-slate-800 truncate">
                                                                             {[stop.contactName || stop.contact_name, stop.phone]
@@ -770,7 +770,7 @@ export function ActiveDispatchModal({
 
                                                         {stop.notes && (
                                                             <div className="text-[11px] p-2.5 rounded bg-amber-50 border border-amber-200 text-amber-800">
-                                                                <span className="font-bold">Notă stop:</span> {stop.notes}
+                                                                <span className="font-bold">Stop note:</span> {stop.notes}
                                                             </div>
                                                         )}
                                                     </div>
@@ -782,7 +782,7 @@ export function ActiveDispatchModal({
                                                             <div className="p-3.5 rounded-lg bg-gray-50 border border-gray-200 space-y-2.5">
                                                                 <div className="flex items-center justify-between gap-1">
                                                                     <span className="text-[11px] font-extrabold uppercase text-blue-700">
-                                                                        1. Sosire (Check-In)
+                                                                        1. Arrival (check-in)
                                                                     </span>
                                                                     {(inDate || inTime) && (
                                                                         <button
@@ -795,7 +795,7 @@ export function ActiveDispatchModal({
                                                                             }}
                                                                             className="text-[10px] font-bold text-red-600 hover:underline inline-flex items-center gap-0.5"
                                                                         >
-                                                                            <RotateCcw size={10} /> Șterge tot
+                                                                            <RotateCcw size={10} /> Clear all
                                                                         </button>
                                                                     )}
                                                                 </div>
@@ -805,24 +805,24 @@ export function ActiveDispatchModal({
                                                                         type="button"
                                                                         onClick={fillInNow}
                                                                         className={`${quickPillClass} bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100`}
-                                                                        title="Completează data și ora actuală"
+                                                                        title="Fill in the current date and time"
                                                                     >
-                                                                        <Zap size={11} /> Ora actuală (Acum)
+                                                                        <Zap size={11} /> Now
                                                                     </button>
                                                                     <button
                                                                         type="button"
                                                                         onClick={() => fillInScheduled(stop)}
                                                                         className={`${quickPillClass} bg-white text-slate-700 border-gray-300 hover:bg-gray-100`}
-                                                                        title="Copiază data și ora programată a stopului"
+                                                                        title="Copy the scheduled date and time of the stop"
                                                                     >
-                                                                        <Clock size={11} /> Ora programată
+                                                                        <Clock size={11} /> Scheduled time
                                                                     </button>
                                                                 </div>
 
                                                                 <div className="grid grid-cols-5 gap-2">
                                                                     <div className="col-span-3">
                                                                         <label className="block text-[10px] font-bold text-gray-500 mb-0.5">
-                                                                            Data (dd/mm/yy)
+                                                                            Date (dd/mm/yy)
                                                                         </label>
                                                                         <input
                                                                             type="text"
@@ -835,7 +835,7 @@ export function ActiveDispatchModal({
                                                                     </div>
                                                                     <div className="col-span-2">
                                                                         <label className="block text-[10px] font-bold text-gray-500 mb-0.5">
-                                                                            Ora (HH:mm)
+                                                                            Time (HH:mm)
                                                                         </label>
                                                                         <input
                                                                             type="text"
@@ -853,7 +853,7 @@ export function ActiveDispatchModal({
                                                             <div className="p-3.5 rounded-lg bg-gray-50 border border-gray-200 space-y-2.5">
                                                                 <div className="flex items-center justify-between gap-1">
                                                                     <span className="text-[11px] font-extrabold uppercase text-emerald-700">
-                                                                        2. Plecare (Check-Out)
+                                                                        2. Departure (check-out)
                                                                     </span>
                                                                     {(outDate || outTime) && (
                                                                         <button
@@ -864,7 +864,7 @@ export function ActiveDispatchModal({
                                                                             }}
                                                                             className="text-[10px] font-bold text-red-600 hover:underline inline-flex items-center gap-0.5"
                                                                         >
-                                                                            <RotateCcw size={10} /> Șterge Out
+                                                                            <RotateCcw size={10} /> Clear
                                                                         </button>
                                                                     )}
                                                                 </div>
@@ -874,15 +874,15 @@ export function ActiveDispatchModal({
                                                                         type="button"
                                                                         onClick={fillOutNow}
                                                                         className={`${quickPillClass} bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100`}
-                                                                        title="Completează data și ora actuală la plecare"
+                                                                        title="Fill in the current date and time for the departure"
                                                                     >
-                                                                        <Zap size={11} /> Ora actuală (Acum)
+                                                                        <Zap size={11} /> Now
                                                                     </button>
                                                                     <button
                                                                         type="button"
                                                                         onClick={() => fillOutPlusHours(1)}
                                                                         className={`${quickPillClass} bg-white text-slate-700 border-gray-300 hover:bg-gray-100`}
-                                                                        title="Setează Plecarea la +1 oră după Sosire"
+                                                                        title="Set the departure 1 hour after the arrival"
                                                                     >
                                                                         +1h
                                                                     </button>
@@ -890,7 +890,7 @@ export function ActiveDispatchModal({
                                                                         type="button"
                                                                         onClick={() => fillOutPlusHours(2)}
                                                                         className={`${quickPillClass} bg-white text-slate-700 border-gray-300 hover:bg-gray-100`}
-                                                                        title="Setează Plecarea la +2 ore după Sosire"
+                                                                        title="Set the departure 2 hours after the arrival"
                                                                     >
                                                                         +2h
                                                                     </button>
@@ -899,7 +899,7 @@ export function ActiveDispatchModal({
                                                                 <div className="grid grid-cols-5 gap-2">
                                                                     <div className="col-span-3">
                                                                         <label className="block text-[10px] font-bold text-gray-500 mb-0.5">
-                                                                            Data (dd/mm/yy)
+                                                                            Date (dd/mm/yy)
                                                                         </label>
                                                                         <input
                                                                             type="text"
@@ -912,7 +912,7 @@ export function ActiveDispatchModal({
                                                                     </div>
                                                                     <div className="col-span-2">
                                                                         <label className="block text-[10px] font-bold text-gray-500 mb-0.5">
-                                                                            Ora (HH:mm)
+                                                                            Time (HH:mm)
                                                                         </label>
                                                                         <input
                                                                             type="text"
@@ -939,12 +939,12 @@ export function ActiveDispatchModal({
                                                                         }`}
                                                                     >
                                                                         <Clock size={13} />
-                                                                        Staționare la rampă: {liveDwellPreview.text}
+                                                                        Time at ramp: {liveDwellPreview.text}
                                                                         {liveDwellPreview.isDemurrageRisk ? ' (>2h Demurrage)' : ''}
                                                                     </span>
                                                                 ) : (
                                                                     <span className="text-gray-500 text-[11px]">
-                                                                        Sfat: poți tasta direct <code className="font-mono font-bold">n</code> în câmpuri pentru data/ora curentă.
+                                                                        Tip: type <code className="font-mono font-bold">n</code> in a field for the current date or time.
                                                                     </span>
                                                                 )}
                                                             </div>
@@ -957,7 +957,7 @@ export function ActiveDispatchModal({
                                                                         onClick={() => handleInstantCheckInNow(stop, idx)}
                                                                         className="h-9 px-3.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-50"
                                                                     >
-                                                                        <Zap size={14} /> Check-In Chiar Acum
+                                                                        <Zap size={14} /> Check in now
                                                                     </button>
                                                                 )}
 
@@ -968,7 +968,7 @@ export function ActiveDispatchModal({
                                                                         onClick={() => handleInstantCheckOutNow(stop, idx)}
                                                                         className="h-9 px-3.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-50"
                                                                     >
-                                                                        <Zap size={14} /> Check-Out Chiar Acum
+                                                                        <Zap size={14} /> Check out now
                                                                     </button>
                                                                 )}
 
@@ -980,7 +980,7 @@ export function ActiveDispatchModal({
                                                                     }
                                                                     className="h-9 px-4 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm disabled:opacity-50"
                                                                 >
-                                                                    <Check size={15} /> Salvează Timpii
+                                                                    <Check size={15} /> Save times
                                                                 </button>
                                                             </div>
                                                         </div>
@@ -1061,7 +1061,7 @@ export function ActiveDispatchModal({
                                                                 onClick={() => setManualEditStopId(stop.id)}
                                                                 className="px-2.5 py-1 rounded border border-gray-300 bg-white hover:bg-gray-50 text-[11px] font-bold text-slate-700 inline-flex items-center gap-1"
                                                             >
-                                                                <Edit3 size={11} /> Modifică
+                                                                <Edit3 size={11} /> Edit
                                                             </button>
                                                         )}
                                                     </>
@@ -1074,10 +1074,10 @@ export function ActiveDispatchModal({
                                                         )}
                                                         <div className="flex items-center gap-1 text-[11px] text-gray-600 font-medium">
                                                             <MapPin size={12} className="text-gray-400" />
-                                                            <span>Programat: {schedCompact}</span>
+                                                            <span>Scheduled: {schedCompact}</span>
                                                         </div>
                                                         <span className="px-2 py-0.5 rounded bg-gray-200 text-gray-600 text-[10px] font-bold uppercase">
-                                                            Urmează
+                                                            Upcoming
                                                         </span>
                                                     </>
                                                 )}

@@ -127,7 +127,7 @@ def create_order(order: schemas.OrderCreate, force: bool = Query(default=False),
         if is_hold and truck:
             raise HTTPException(
                 status_code=422,
-                detail="O comandă aflată pe ON HOLD nu poate fi creată direct cu camion alocat sau în cursă.",
+                detail="An order on hold cannot be created with an assigned truck or in progress.",
             )
 
     invoice_status = (order.invoiceStatus or "UNBILLABLE").strip().upper()
@@ -180,7 +180,7 @@ def create_order(order: schemas.OrderCreate, force: bool = Query(default=False),
         db.rollback()
         raise HTTPException(
             status_code=409,
-            detail=f"Order #{final_order_number} există deja în sistem.",
+            detail=f"Order #{final_order_number} already exists.",
         ) from exc
 
     sync_order_stops_in_place(db, db_order, normalized_stops, increment_usage=True)
@@ -238,12 +238,12 @@ def update_order(
         if old_status in {"DELIVERED"} or db_order.invoice_status in {"INVOICED", "PAID"}:
             raise HTTPException(
                 status_code=422,
-                detail="O comandă deja livrată sau facturată nu poate fi anulată (VOID).",
+                detail="A delivered or invoiced order cannot be voided.",
             )
         if has_executed_stops:
             raise HTTPException(
                 status_code=422,
-                detail="Comanda are opriri deja executate (Actual In/Out) și nu poate fi anulată direct.",
+                detail="This order has completed stops and cannot be voided.",
             )
 
     old_rate = float(db_order.rate or 0.0)
@@ -288,12 +288,12 @@ def update_order(
         if is_hold and not old_hold and new_status in {"IN PROGRESS"}:
             raise HTTPException(
                 status_code=422,
-                detail="Nu puteți pune pe ON HOLD o comandă aflată deja IN PROGRESS.",
+                detail="An order that is IN PROGRESS cannot be put on hold.",
             )
         if is_hold and final_truck and not db_order.truck:
             raise HTTPException(
                 status_code=422,
-                detail="Nu puteți aloca un camion unei comenzi aflate pe ON HOLD.",
+                detail="A truck cannot be assigned to an order on hold.",
             )
 
     validate_status(new_status, final_truck, old_status, has_executed_stops)
@@ -389,7 +389,7 @@ def update_order(
             db,
             db_order.id,
             action="Problems Updated",
-            details=f"Excepții operaționale actualizate ({len(new_problems)} total, {open_cnt} active).",
+            details=f"Problems updated ({len(new_problems)} total, {open_cnt} open).",
             category="PROBLEM",
             user=actor,
         )

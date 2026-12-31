@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
 import { api, parseApiError } from '../services/api';
+import { askConfirm, notify, notifyError } from '../utils/feedback';
 
 type ResourceCategory =
     | 'dispatchers'
@@ -52,14 +53,14 @@ const categories: { value: ResourceCategory; label: string }[] = [
 ];
 
 function buildSubtitle(category: ResourceCategory, item: ResourceItem): string {
-    if (category === 'dispatchers') return item.office ? `Birou: ${item.office}` : '';
+    if (category === 'dispatchers') return item.office ? `Office: ${item.office}` : '';
     if (category === 'customers') {
         const parts = [item.vat_number, [item.country, item.city].filter(Boolean).join('-')].filter(Boolean);
         return parts.join(' · ');
     }
     if (category === 'locations') {
         const loc = [item.country || 'RO', item.zip_code, item.city].filter(Boolean).join(' ');
-        const used = typeof item.usage_count === 'number' ? `Utilizat ${item.usage_count}×` : '';
+        const used = typeof item.usage_count === 'number' ? `Used ${item.usage_count}×` : '';
         return [loc, used].filter(Boolean).join(' · ');
     }
     if (category === 'drivers') return item.phone || item.license_number || '';
@@ -224,17 +225,17 @@ export function Resources() {
             const d2 = dataToSave.driver2_id || dataToSave.driver2Id;
 
             if (!trkId) {
-                alert('Selectați un Camion (Truck) pentru Power Unit.');
+                notifyError('Select a truck for this power unit.');
                 return;
             }
             if (!d1 && d2) {
                 d1 = d2;
                 dataToSave.driver_id = d2;
                 dataToSave.driver2_id = null;
-                alert('Notă: Driver 1 fiind gol, Co-Driver a fost promovat ca Driver Principal.');
+                notify('Driver 1 was empty, so the co-driver was moved to Driver 1.');
             }
             if (!d1) {
-                alert('Selectați un Șofer Principal (Driver 1) pentru Power Unit.');
+                notifyError('Select a main driver (Driver 1) for this power unit.');
                 return;
             }
             const selectedTruck = trucks.find((t) => t.id === trkId);
@@ -250,7 +251,7 @@ export function Resources() {
             setIsEditing(false);
             await loadCategoryData(selectedCategory, saved?.id ?? dataToSave.id);
         } catch (err: unknown) {
-            alert(`Eroare la salvare: ${parseApiError(err)}`);
+            notifyError(`Not saved. ${parseApiError(err)}`);
         } finally {
             setLoading(false);
         }
@@ -259,7 +260,12 @@ export function Resources() {
     const handleDeletePowerUnit = async () => {
         if (!selectedItem || selectedItem.id === -1) return;
 
-        const confirmDelete = window.confirm(`Sigur doriți să ștergeți această unitate (${selectedItem.name})?`);
+        const confirmDelete = await askConfirm({
+            title: `Delete ${selectedItem.name}?`,
+            message: 'The power unit is removed from the fleet. This cannot be undone.',
+            confirmLabel: 'Delete unit',
+            danger: true,
+        });
         if (!confirmDelete) return;
 
         setLoading(true);
@@ -270,7 +276,7 @@ export function Resources() {
             setFormData(null);
             await loadCategoryData(selectedCategory);
         } catch (err: unknown) {
-            alert(`Eroare la ștergere: ${parseApiError(err)}`);
+            notifyError(`Not deleted. ${parseApiError(err)}`);
         } finally {
             setLoading(false);
         }
@@ -339,7 +345,7 @@ export function Resources() {
             return (
                 <div className="grid grid-cols-2 gap-4 max-w-2xl">
                     <div className="col-span-2">
-                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Nume Complet *</label>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Full name *</label>
                         <input
                             type="text"
                             disabled={readOnly}
@@ -349,11 +355,11 @@ export function Resources() {
                         />
                     </div>
                     <div>
-                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Birou Operațional</label>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Office</label>
                         <input
                             type="text"
                             disabled={readOnly}
-                            placeholder="ex: Cluj-Napoca / Timișoara"
+                            placeholder="e.g. Cluj-Napoca / Timișoara"
                             value={formData.office || ''}
                             onChange={(e) => handleFormChange('office', e.target.value)}
                             className={commonInputClass}
@@ -379,12 +385,12 @@ export function Resources() {
                 <div className="grid grid-cols-2 gap-4 max-w-3xl">
                     <div className="col-span-2">
                         <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">
-                            Denumire Client / Casă de Expediții *
+                            Customer / freight forwarder name *
                         </label>
                         <input
                             type="text"
                             disabled={readOnly}
-                            placeholder="ex: Dacia Renault Logistics SRL"
+                            placeholder="e.g. Dacia Renault Logistics SRL"
                             value={formData.name || ''}
                             onChange={(e) => handleFormChange('name', e.target.value)}
                             className={commonInputClass}
@@ -392,12 +398,12 @@ export function Resources() {
                     </div>
                     <div>
                         <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">
-                            Cod TVA / CUI (EU VAT)
+                            EU VAT number
                         </label>
                         <input
                             type="text"
                             disabled={readOnly}
-                            placeholder="ex: RO160796 / DE811209876"
+                            placeholder="e.g. RO160796 / DE811209876"
                             value={formData.vat_number || ''}
                             onChange={(e) => handleFormChange('vat_number', e.target.value)}
                             className={commonInputClass}
@@ -405,12 +411,12 @@ export function Resources() {
                     </div>
                     <div>
                         <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">
-                            Nr. Reg. Comerțului (J / HRB)
+                            Trade register no. (J / HRB)
                         </label>
                         <input
                             type="text"
                             disabled={readOnly}
-                            placeholder="ex: J03/88/2001 / HRB 44120"
+                            placeholder="e.g. J03/88/2001 / HRB 44120"
                             value={formData.reg_number || ''}
                             onChange={(e) => handleFormChange('reg_number', e.target.value)}
                             className={commonInputClass}
@@ -418,7 +424,7 @@ export function Resources() {
                     </div>
                     <div>
                         <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">
-                            Termen de Plată (Zile)
+                            Payment terms (days)
                         </label>
                         <input
                             type="number"
@@ -431,7 +437,7 @@ export function Resources() {
                         />
                     </div>
                     <div>
-                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Rating Credit</label>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Credit rating</label>
                         <select
                             disabled={readOnly}
                             value={formData.rating || 'A'}
@@ -440,19 +446,19 @@ export function Resources() {
                         >
                             {['A', 'B', 'C', 'D', 'F', 'N'].map((r) => (
                                 <option key={r} value={r}>
-                                    Clasa {r}
+                                    Class {r}
                                 </option>
                             ))}
                         </select>
                     </div>
                     <div className="col-span-2 border-t border-gray-200 pt-3 mt-1">
                         <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">
-                            Adresă Sediu Facturare
+                            Billing address
                         </label>
                         <input
                             type="text"
                             disabled={readOnly}
-                            placeholder="Stradă, număr, parc industrial..."
+                            placeholder="Street, number, industrial park..."
                             value={formData.address || ''}
                             onChange={(e) => handleFormChange('address', e.target.value)}
                             className={commonInputClass}
@@ -460,7 +466,7 @@ export function Resources() {
                     </div>
                     <div className="grid grid-cols-3 gap-2 col-span-2">
                         <div>
-                            <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Țară (ISO)</label>
+                            <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Country (ISO)</label>
                             <select
                                 disabled={readOnly}
                                 value={formData.country || 'RO'}
@@ -475,11 +481,11 @@ export function Resources() {
                             </select>
                         </div>
                         <div>
-                            <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Cod Poștal</label>
+                            <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Postal code</label>
                             <input
                                 type="text"
                                 disabled={readOnly}
-                                placeholder="ex: 400657"
+                                placeholder="e.g. 400657"
                                 value={formData.zip_code || ''}
                                 onChange={(e) => handleFormChange('zip_code', e.target.value)}
                                 onBlur={(e) => handlePostalBlur(formData.country || 'RO', e.target.value, false)}
@@ -487,7 +493,7 @@ export function Resources() {
                             />
                         </div>
                         <div>
-                            <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Oraș</label>
+                            <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">City</label>
                             <input
                                 type="text"
                                 disabled={readOnly}
@@ -507,22 +513,22 @@ export function Resources() {
                 <div className="grid grid-cols-2 gap-4 max-w-3xl">
                     <div className="col-span-2 bg-blue-50 border border-blue-200 rounded-md px-3.5 py-2.5 flex items-center justify-between text-xs text-blue-900">
                         <div>
-                            <span className="font-bold">Depozit / Hub Frecvent:</span> Locațiile recurente sunt ordonate
-                            automat după numărul de comenzi în care au fost utilizate.
+                            <span className="font-bold">Frequent hub:</span> recurring locations are sorted
+                            by the number of orders that used them.
                         </div>
                         <span className="px-2.5 py-1 rounded bg-blue-600 text-white font-bold shrink-0 ml-3">
-                            Utilizat {formData.usage_count ?? 0}×
+                            Used {formData.usage_count ?? 0}×
                         </span>
                     </div>
 
                     <div className="col-span-2">
                         <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">
-                            Denumire Depozit / Hub Logistic *
+                            Warehouse / logistics hub name *
                         </label>
                         <input
                             type="text"
                             disabled={readOnly}
-                            placeholder="ex: Kaufland DC Turda / BMW Werk München"
+                            placeholder="e.g. Kaufland DC Turda / BMW Werk München"
                             value={formData.name || ''}
                             onChange={(e) => handleFormChange('name', e.target.value)}
                             className={commonInputClass}
@@ -531,7 +537,7 @@ export function Resources() {
 
                     <div className="grid grid-cols-3 gap-3 col-span-2">
                         <div>
-                            <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Țară (EU) *</label>
+                            <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Country (EU) *</label>
                             <select
                                 disabled={readOnly}
                                 value={formData.country || 'RO'}
@@ -546,11 +552,11 @@ export function Resources() {
                             </select>
                         </div>
                         <div>
-                            <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Cod Poștal *</label>
+                            <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Postal code *</label>
                             <input
                                 type="text"
                                 disabled={readOnly}
-                                placeholder="ex: 401100 / 80809"
+                                placeholder="e.g. 401100 / 80809"
                                 value={formData.zip_code || ''}
                                 onChange={(e) => handleFormChange('zip_code', e.target.value)}
                                 onBlur={(e) => handlePostalBlur(formData.country || 'RO', e.target.value, true)}
@@ -558,7 +564,7 @@ export function Resources() {
                             />
                         </div>
                         <div>
-                            <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Oraș *</label>
+                            <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">City *</label>
                             <input
                                 type="text"
                                 disabled={readOnly}
@@ -571,12 +577,12 @@ export function Resources() {
 
                     <div className="col-span-2">
                         <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">
-                            Adresă Rampă / Parc Industrial *
+                            Ramp address / industrial park *
                         </label>
                         <input
                             type="text"
                             disabled={readOnly}
-                            placeholder="Stradă, număr, poartă acces..."
+                            placeholder="Street, number, gate..."
                             value={formData.address || ''}
                             onChange={(e) => handleFormChange('address', e.target.value)}
                             className={commonInputClass}
@@ -584,12 +590,12 @@ export function Resources() {
                     </div>
 
                     <div>
-                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Latitudine (GPS)</label>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Latitude (GPS)</label>
                         <input
                             type="number"
                             step="any"
                             disabled={readOnly}
-                            placeholder="Auto din cod poștal"
+                            placeholder="From postal code"
                             value={formData.latitude ?? ''}
                             onChange={(e) =>
                                 handleFormChange('latitude', e.target.value === '' ? null : parseFloat(e.target.value))
@@ -598,12 +604,12 @@ export function Resources() {
                         />
                     </div>
                     <div>
-                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Longitudine (GPS)</label>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Longitude (GPS)</label>
                         <input
                             type="number"
                             step="any"
                             disabled={readOnly}
-                            placeholder="Auto din cod poștal"
+                            placeholder="From postal code"
                             value={formData.longitude ?? ''}
                             onChange={(e) =>
                                 handleFormChange('longitude', e.target.value === '' ? null : parseFloat(e.target.value))
@@ -620,7 +626,7 @@ export function Resources() {
             return (
                 <div className="grid grid-cols-2 gap-4 max-w-2xl">
                     <div className="col-span-2">
-                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Nume Șofer *</label>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Driver name *</label>
                         <input
                             type="text"
                             disabled={readOnly}
@@ -630,11 +636,11 @@ export function Resources() {
                         />
                     </div>
                     <div>
-                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Telefon (EU)</label>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Phone (EU)</label>
                         <input
                             type="text"
                             disabled={readOnly}
-                            placeholder="ex: +40 744 210 115"
+                            placeholder="e.g. +40 744 210 115"
                             value={formData.phone || ''}
                             onChange={(e) => handleFormChange('phone', e.target.value)}
                             className={commonInputClass}
@@ -642,12 +648,12 @@ export function Resources() {
                     </div>
                     <div>
                         <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">
-                            Permis Cat. CE / Card Tahograf
+                            CE licence / tachograph card
                         </label>
                         <input
                             type="text"
                             disabled={readOnly}
-                            placeholder="ex: RO-CE-482910"
+                            placeholder="e.g. RO-CE-482910"
                             value={formData.license_number || ''}
                             onChange={(e) => handleFormChange('license_number', e.target.value)}
                             className={commonInputClass}
@@ -663,12 +669,12 @@ export function Resources() {
                 <div className="grid grid-cols-2 gap-4 max-w-2xl">
                     <div>
                         <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">
-                            Indicativ Cap Tractor *
+                            Tractor unit number *
                         </label>
                         <input
                             type="text"
                             disabled={readOnly}
-                            placeholder="ex: TRK-101"
+                            placeholder="e.g. TRK-101"
                             value={formData.unit_number || formData.unitNumber || ''}
                             onChange={(e) => handleFormChange('unit_number', e.target.value)}
                             className={commonInputClass}
@@ -676,30 +682,30 @@ export function Resources() {
                     </div>
                     <div>
                         <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">
-                            Nr. Înmatriculare
+                            Plate number
                         </label>
                         <input
                             type="text"
                             disabled={readOnly}
-                            placeholder="ex: CJ 10 TMS"
+                            placeholder="e.g. CJ 10 TMS"
                             value={formData.plate_number || formData.plateNumber || ''}
                             onChange={(e) => handleFormChange('plate_number', e.target.value)}
                             className={commonInputClass}
                         />
                     </div>
                     <div>
-                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Marcă / Model Euro 6</label>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Make / model (Euro 6)</label>
                         <input
                             type="text"
                             disabled={readOnly}
-                            placeholder="ex: Volvo FH 500 / Scania R450"
+                            placeholder="e.g. Volvo FH 500 / Scania R450"
                             value={formData.make_model || ''}
                             onChange={(e) => handleFormChange('make_model', e.target.value)}
                             className={commonInputClass}
                         />
                     </div>
                     <div>
-                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Serie Șasiu (VIN)</label>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Chassis number (VIN)</label>
                         <input
                             type="text"
                             disabled={readOnly}
@@ -718,12 +724,12 @@ export function Resources() {
                 <div className="grid grid-cols-2 gap-4 max-w-2xl">
                     <div>
                         <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">
-                            Indicativ Semiremorcă *
+                            Trailer unit number *
                         </label>
                         <input
                             type="text"
                             disabled={readOnly}
-                            placeholder="ex: TRL-201"
+                            placeholder="e.g. TRL-201"
                             value={formData.unit_number || formData.unitNumber || ''}
                             onChange={(e) => handleFormChange('unit_number', e.target.value)}
                             className={commonInputClass}
@@ -731,12 +737,12 @@ export function Resources() {
                     </div>
                     <div>
                         <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">
-                            Nr. Înmatriculare
+                            Plate number
                         </label>
                         <input
                             type="text"
                             disabled={readOnly}
-                            placeholder="ex: CJ 81 TMS"
+                            placeholder="e.g. CJ 81 TMS"
                             value={formData.plate_number || formData.plateNumber || ''}
                             onChange={(e) => handleFormChange('plate_number', e.target.value)}
                             className={commonInputClass}
@@ -744,7 +750,7 @@ export function Resources() {
                     </div>
                     <div>
                         <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">
-                            Tip Semiremorcă (EU)
+                            Trailer type (EU)
                         </label>
                         <select
                             disabled={readOnly}
@@ -752,7 +758,7 @@ export function Resources() {
                             onChange={(e) => handleFormChange('type', e.target.value)}
                             className={commonInputClass}
                         >
-                            <option value="">-- Selectați Tipul --</option>
+                            <option value="">-- Select type --</option>
                             {EU_TRAILER_TYPES.map((t) => (
                                 <option key={t} value={t}>
                                     {t}
@@ -769,10 +775,10 @@ export function Resources() {
             return (
                 <div className="grid grid-cols-2 gap-4 max-w-2xl">
                     <div className="col-span-2 bg-blue-50 p-3 rounded-md border border-blue-200 text-xs text-blue-900 font-medium">
-                        Ansamblu Operațional: <span className="font-extrabold">{formData.name || 'PU-NEW'}</span>
+                        Power unit: <span className="font-extrabold">{formData.name || 'PU-NEW'}</span>
                     </div>
                     <div>
-                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Cap Tractor *</label>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Tractor *</label>
                         <select
                             disabled={readOnly}
                             value={formData.truck_id || formData.truckId || ''}
@@ -788,7 +794,7 @@ export function Resources() {
                             }}
                             className={commonInputClass}
                         >
-                            <option value="">-- Selectați Camionul --</option>
+                            <option value="">-- Select truck --</option>
                             {trucks
                                 .filter((t) => t.status !== 'INACTIVE' || t.id === formData.truck_id)
                                 .map((t) => (
@@ -800,7 +806,7 @@ export function Resources() {
                     </div>
 
                     <div>
-                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Șofer Principal *</label>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Main driver *</label>
                         <select
                             disabled={readOnly}
                             value={formData.driver_id || formData.driverId || ''}
@@ -809,7 +815,7 @@ export function Resources() {
                             }
                             className={commonInputClass}
                         >
-                            <option value="">-- Selectați Șofer 1 --</option>
+                            <option value="">-- Select driver 1 --</option>
                             {drivers
                                 .filter(
                                     (d) =>
@@ -826,7 +832,7 @@ export function Resources() {
 
                     <div>
                         <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">
-                            Șofer 2 / Echipaj (Opțional)
+                            Co-driver (optional)
                         </label>
                         <select
                             disabled={readOnly}
@@ -836,7 +842,7 @@ export function Resources() {
                             }
                             className={commonInputClass}
                         >
-                            <option value="">-- Fără Co-Driver --</option>
+                            <option value="">-- No co-driver --</option>
                             {drivers
                                 .filter(
                                     (d) =>
@@ -853,7 +859,7 @@ export function Resources() {
 
                     <div>
                         <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">
-                            Dispecer Alocat
+                            Assigned dispatcher
                         </label>
                         <select
                             disabled={readOnly}
@@ -863,7 +869,7 @@ export function Resources() {
                             }
                             className={commonInputClass}
                         >
-                            <option value="">-- Selectați Dispecerul --</option>
+                            <option value="">-- Select dispatcher --</option>
                             {dispatchers
                                 .filter((d) => d.status !== 'INACTIVE' || d.id === formData.dispatcher_id)
                                 .map((d) => (
@@ -876,7 +882,7 @@ export function Resources() {
 
                     <div>
                         <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">
-                            Semiremorcă (Opțional)
+                            Trailer (optional)
                         </label>
                         <select
                             disabled={readOnly}
@@ -886,7 +892,7 @@ export function Resources() {
                             }
                             className={commonInputClass}
                         >
-                            <option value="">-- Cap Tractor Solo (Fără remorcă) --</option>
+                            <option value="">-- Solo tractor (no trailer) --</option>
                             {trailers
                                 .filter((t) => t.status !== 'INACTIVE' || t.id === formData.trailer_id)
                                 .map((t) => (
@@ -904,7 +910,7 @@ export function Resources() {
         return (
             <div className="grid grid-cols-2 gap-4 max-w-xl">
                 <div className="col-span-2">
-                    <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Denumire *</label>
+                    <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Name *</label>
                     <input
                         type="text"
                         disabled={readOnly}
@@ -945,7 +951,7 @@ export function Resources() {
                             <Search size={14} className="absolute left-2.5 top-2.5 text-gray-400" />
                             <input
                                 type="text"
-                                placeholder="Caută în categorie..."
+                                placeholder="Search this category..."
                                 value={searchTerm}
                                 onChange={(e) => setSearchTerm(e.target.value)}
                                 className="w-full pl-8 pr-3 h-8 border border-gray-300 rounded-md text-xs bg-white focus:outline-none focus:border-blue-500"
@@ -955,7 +961,7 @@ export function Resources() {
                         {/* Segmented Status Filter: All | Active | Inactive */}
                         <div
                             role="group"
-                            aria-label="Filtru status înregistrări"
+                            aria-label="Filter records by status"
                             className="grid grid-cols-3 gap-1 p-1 bg-slate-200/80 rounded-md"
                         >
                             {(
@@ -991,10 +997,10 @@ export function Resources() {
 
                     <div className="flex-1 overflow-y-auto">
                         {loading ? (
-                            <div className="p-6 text-center text-gray-500 text-xs font-medium">Se încarcă...</div>
+                            <div className="p-6 text-center text-gray-500 text-xs font-medium">Loading...</div>
                         ) : filteredListItems.length === 0 ? (
                             <div className="p-6 text-center text-gray-400 text-xs italic">
-                                Nicio înregistrare pentru filtrul selectat.
+                                No records match this filter.
                             </div>
                         ) : (
                             <ul className="divide-y divide-gray-200">
@@ -1041,9 +1047,9 @@ export function Resources() {
                                     <h3 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
                                         {isEditing
                                             ? selectedItem.id === -1
-                                                ? 'Creare Înregistrare Nouă'
-                                                : 'Editare Specificații'
-                                            : 'Specificații Înregistrare'}
+                                                ? 'New record'
+                                                : 'Edit record'
+                                            : 'Record details'}
                                     </h3>
                                     {selectedItem.id !== -1 && (
                                         <span
@@ -1099,9 +1105,9 @@ export function Resources() {
                                     )}
                                 </div>
                             </div>
-                            <div className="flex-1 overflow-y-auto p-6 bg-white border border-gray-200 m-4 rounded-lg shadow-sm">
+                            <div className={`flex-1 overflow-y-auto p-6 bg-white border border-gray-200 m-4 rounded-lg shadow-sm ${isEditing ? '' : 'tms-view'}`}>
                                 {loading ? (
-                                    <div className="text-center text-gray-500 text-xs">Se încarcă...</div>
+                                    <div className="text-center text-gray-500 text-xs">Loading...</div>
                                 ) : (
                                     renderDetailForm()
                                 )}
@@ -1109,7 +1115,7 @@ export function Resources() {
                         </>
                     ) : (
                         <div className="flex items-center justify-center flex-1 text-gray-400 text-xs font-semibold uppercase tracking-wider">
-                            Selectați o înregistrare din stânga pentru a vizualiza sau edita detaliile
+                            Select a record on the left to view or edit it
                         </div>
                     )}
                 </div>

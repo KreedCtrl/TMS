@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { RefreshCw, Unlink, Link } from 'lucide-react';
+import { notifyError } from '../utils/feedback';
 import { AssetSelectModal, type FleetSelection } from './modals/AssetSelectModal';
 
 interface OperationsTabProps {
@@ -18,7 +19,7 @@ export function OperationsTab({ mode, data, stops, updateData }: OperationsTabPr
 
     const handleOpenAssign = () => {
         if (data?.isHold) {
-            alert('Comanda este pe ON HOLD. Ridicați restricția Hold înainte de a aloca o unitate.');
+            notifyError('This order is on hold. Release the hold before assigning a unit.');
             return;
         }
         setAssetModalOpen(true);
@@ -36,7 +37,7 @@ export function OperationsTab({ mode, data, stops, updateData }: OperationsTabPr
 
     const handleUnassign = () => {
         if (hasExecutedStops) {
-            alert('Nu puteți dezaloca unitatea deoarece există deja opriri executate (Actual In/Out).');
+            notifyError('This order has completed stops, so the unit cannot be unassigned.');
             return;
         }
         updateData('truck', '');

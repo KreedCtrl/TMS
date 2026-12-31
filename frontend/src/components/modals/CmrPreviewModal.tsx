@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Printer } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import type { StopItem } from '../StopsTab';
@@ -11,6 +12,24 @@ interface CmrPreviewModalProps {
 }
 
 export function CmrPreviewModal({ isOpen, onClose, order, stops }: CmrPreviewModalProps) {
+    // Documentul se tipărește mereu pe alb, și dacă aplicația este pe tema întunecată.
+    useEffect(() => {
+        if (!isOpen) return;
+        const root = document.documentElement;
+        let wasDark = false;
+        const beforePrint = () => {
+            wasDark = root.classList.contains('dark');
+            root.classList.remove('dark');
+        };
+        const afterPrint = () => root.classList.toggle('dark', wasDark);
+        window.addEventListener('beforeprint', beforePrint);
+        window.addEventListener('afterprint', afterPrint);
+        return () => {
+            window.removeEventListener('beforeprint', beforePrint);
+            window.removeEventListener('afterprint', afterPrint);
+        };
+    }, [isOpen]);
+
     if (!isOpen) return null;
 
     const firstStop = stops[0];
@@ -37,7 +56,7 @@ export function CmrPreviewModal({ isOpen, onClose, order, stops }: CmrPreviewMod
                 </div>
 
                 <div className="p-6 overflow-y-auto bg-white text-slate-900">
-                    <div className="border-2 border-red-700 p-5 space-y-4 text-xs font-sans max-w-4xl mx-auto">
+                    <div className="tms-print-area border-2 border-red-700 p-5 space-y-4 text-xs font-sans max-w-4xl mx-auto">
                         <div className="flex justify-between items-start border-b-2 border-red-700 pb-3">
                             <div>
                                 <div className="text-[10px] font-bold uppercase text-red-700">

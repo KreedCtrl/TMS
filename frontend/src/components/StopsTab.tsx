@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
     Plus, ArrowUp, ArrowDown, Trash2, Split,
-    Search, Phone, Mail, X, BookmarkPlus,
+    Search, X, BookmarkPlus,
 } from 'lucide-react';
 import { LocationSearchModal } from './modals/LocationSearchModal';
 import { api } from '../services/api';
+import { Field, FieldError } from './ui/Field';
+import { notifyError } from '../utils/feedback';
+import { stopField, type IssueMap } from '../utils/orderValidation';
 import { processDateShortcut, processTimeShortcut } from '../utils/scheduleShortcuts';
 
 export interface StopReference {
@@ -81,16 +84,32 @@ function recalculateRouteKm(items: StopItem[]): StopItem[] {
     });
 }
 
+type ScheduleField = 'dateFrom' | 'timeFrom' | 'dateTill' | 'timeTill';
+
+const SCHEDULE_FIELDS: {
+    field: ScheduleField;
+    label: string;
+    placeholder: string;
+    normalize: (value: string) => string;
+}[] = [
+    { field: 'dateFrom', label: 'From date *', placeholder: 'dd/mm/yy', normalize: processDateShortcut },
+    { field: 'timeFrom', label: 'Time *', placeholder: 'HH:mm', normalize: processTimeShortcut },
+    { field: 'dateTill', label: 'Till date', placeholder: 'dd/mm/yy', normalize: processDateShortcut },
+    { field: 'timeTill', label: 'Till time', placeholder: 'HH:mm', normalize: processTimeShortcut },
+];
+
 interface StopsTabProps {
     mode: string;
     stops: StopItem[];
     setStops: (stops: StopItem[]) => void;
+    selectedId: number;
+    setSelectedId: (id: number) => void;
+    issues: IssueMap;
 }
 
-export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
+export function StopsTab({ mode, stops, setStops, selectedId, setSelectedId, issues }: StopsTabProps) {
     const isEditing = mode === 'EDIT' || mode === 'CREATE';
 
-    const [selectedId, setSelectedId] = useState<number>(stops[0]?.id || 1);
     const [isLocModalOpen, setLocModalOpen] = useState(false);
     const [postalHint, setPostalHint] = useState('');
 
@@ -98,7 +117,7 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
         if (stops.length > 0 && !stops.some((s) => s.id === selectedId)) {
             setSelectedId(stops[0].id);
         }
-    }, [stops, selectedId]);
+    }, [stops, selectedId, setSelectedId]);
 
     const currentStop = stops.find((s) => s.id === selectedId) || stops[0];
 
@@ -200,11 +219,11 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
     const handleDeleteStop = () => {
         if (!currentStop) return;
         if (stops.length <= 2) {
-            alert('Minim 2 opriri obligatorii (1 PU și 1 DEL).');
+            notifyError('An order needs at least two stops: one pickup (PU) and one delivery (DEL).');
             return;
         }
         if (currentStop.actualIn || currentStop.actualOut) {
-            alert('Nu puteți șterge o oprire cu timpi reali (Actual In/Out) înregistrați.');
+            notifyError('This stop has recorded arrival or departure times and cannot be deleted.');
             return;
         }
         const pairId = currentStop.splitPairId;
@@ -254,7 +273,7 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
         next.splice(targetIdx, 0, moved);
 
         if (next[0].type !== 'PU' || next[next.length - 1].type !== 'DEL') {
-            alert('Ruta trebuie să înceapă cu Pickup (PU) și să se încheie cu Delivery (DEL).');
+            notifyError('The route must start with a pickup (PU) and end with a delivery (DEL).');
             return;
         }
         setStops(recalculateRouteKm(next));
@@ -305,6 +324,7 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
 
     if (!currentStop) return <div className="p-4 text-red-500">No stop selected.</div>;
 
+    const issueFor = (field: string): string | undefined => issues[stopField(currentStop.id, field)];
     const isFirstStop = currentStop.sequence === 1;
     const isLastStop = currentStop.sequence === stops.length;
     const totalRouteKm = stops.reduce((acc, s) => acc + (Number(s.miles) || 0), 0).toFixed(1);
@@ -312,7 +332,7 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
     return (
         <div className="flex h-full border-t border-gray-300">
             {/* LEFT ROUTE LIST */}
-            <div className="w-[410px] border-r border-gray-300 bg-gray-50 flex flex-col shrink-0">
+            <div className="w-[350px] border-r border-gray-300 bg-gray-50 flex flex-col shrink-0">
                 <div className="border-b border-gray-300 px-4 py-2.5 flex justify-between items-center shrink-0">
                     <h2 className="text-sm font-bold text-slate-800">Route Itinerary ({stops.length})</h2>
                     <span className="text-xs font-bold px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300">
@@ -320,29 +340,32 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                     </span>
                 </div>
 
-                <div className="p-2.5 border-b border-gray-300 bg-white grid grid-cols-3 gap-1.5 shadow-sm">
-                    <button type="button" disabled={!isEditing} onClick={handleAddAbove} className={`${toolBtnBase} bg-white text-emerald-700 border-gray-300 hover:bg-emerald-50 hover:border-emerald-300 disabled:opacity-35`}>
-                        <Plus size={13} /> Above
-                    </button>
-                    <button type="button" disabled={!isEditing || isFirstStop} onClick={() => handleMove('up')} className={`${toolBtnBase} bg-white text-blue-700 border-gray-300 hover:bg-blue-50 hover:border-blue-300 disabled:opacity-35`}>
-                        <ArrowUp size={13} /> Up
-                    </button>
-                    <button type="button" disabled={!isEditing} onClick={handleSplitLoad} className={`${toolBtnBase} bg-white text-amber-700 border-gray-300 hover:bg-amber-50 hover:border-amber-300 disabled:opacity-35`}>
-                        <Split size={13} /> Split
-                    </button>
-                    <button type="button" disabled={!isEditing} onClick={handleAddBelow} className={`${toolBtnBase} bg-white text-emerald-700 border-gray-300 hover:bg-emerald-50 hover:border-emerald-300 disabled:opacity-35`}>
-                        <Plus size={13} /> Below
-                    </button>
-                    <button type="button" disabled={!isEditing || isLastStop} onClick={() => handleMove('down')} className={`${toolBtnBase} bg-white text-blue-700 border-gray-300 hover:bg-blue-50 hover:border-blue-300 disabled:opacity-35`}>
-                        <ArrowDown size={13} /> Down
-                    </button>
-                    <button type="button" disabled={!isEditing} onClick={handleDeleteStop} className={`${toolBtnBase} bg-white text-red-600 border-gray-300 hover:bg-red-50 hover:border-red-300 disabled:opacity-35`}>
-                        <Trash2 size={13} /> Delete
-                    </button>
-                </div>
+                {isEditing && (
+                    <div className="p-2.5 border-b border-gray-300 bg-white grid grid-cols-3 gap-1.5 shadow-sm">
+                        <button type="button" disabled={!isEditing} onClick={handleAddAbove} className={`${toolBtnBase} bg-white text-emerald-700 border-gray-300 hover:bg-emerald-50 hover:border-emerald-300 disabled:opacity-35`}>
+                            <Plus size={13} /> Above
+                        </button>
+                        <button type="button" disabled={!isEditing || isFirstStop} onClick={() => handleMove('up')} className={`${toolBtnBase} bg-white text-blue-700 border-gray-300 hover:bg-blue-50 hover:border-blue-300 disabled:opacity-35`}>
+                            <ArrowUp size={13} /> Up
+                        </button>
+                        <button type="button" disabled={!isEditing} onClick={handleSplitLoad} className={`${toolBtnBase} bg-white text-amber-700 border-gray-300 hover:bg-amber-50 hover:border-amber-300 disabled:opacity-35`}>
+                            <Split size={13} /> Split
+                        </button>
+                        <button type="button" disabled={!isEditing} onClick={handleAddBelow} className={`${toolBtnBase} bg-white text-emerald-700 border-gray-300 hover:bg-emerald-50 hover:border-emerald-300 disabled:opacity-35`}>
+                            <Plus size={13} /> Below
+                        </button>
+                        <button type="button" disabled={!isEditing || isLastStop} onClick={() => handleMove('down')} className={`${toolBtnBase} bg-white text-blue-700 border-gray-300 hover:bg-blue-50 hover:border-blue-300 disabled:opacity-35`}>
+                            <ArrowDown size={13} /> Down
+                        </button>
+                        <button type="button" disabled={!isEditing} onClick={handleDeleteStop} className={`${toolBtnBase} bg-white text-red-600 border-gray-300 hover:bg-red-50 hover:border-red-300 disabled:opacity-35`}>
+                            <Trash2 size={13} /> Delete
+                        </button>
+                    </div>
+                )}
 
                 <div className="overflow-y-auto p-3 space-y-2.5 flex-1">
                     {stops.map((stop) => {
+                        const hasIssue = Object.keys(issues).some((key) => key.startsWith(stopField(stop.id, '')));
                         const stopBadgeStatus = stop.actualOut
                             ? 'CLEARED'
                             : stop.actualIn
@@ -381,6 +404,11 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                                             >
                                                 {stopBadgeStatus}
                                             </span>
+                                            {hasIssue && (
+                                                <span className="text-[10px] font-bold px-1.5 rounded bg-red-600 text-white">
+                                                    Error
+                                                </span>
+                                            )}
                                             {stop.isStrict && (
                                                 <span className="text-[9px] font-bold px-1.5 rounded bg-red-100 text-red-700">
                                                     FIX
@@ -437,6 +465,7 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                             <option value="SPLIT-PU">Split Pickup</option>
                             <option value="SPLIT-DROP">Split Drop</option>
                         </select>
+                        <FieldError message={issueFor('type')} />
 
                         <button
                             type="button"
@@ -482,9 +511,9 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                     </div>
                 </div>
 
-                <div className="p-6 space-y-5">
+                <div className="p-4 space-y-4">
                     {/* COMPACT TWO-COLUMN ADDRESS & SCHEDULE (Placeholders instead of stacked field labels) */}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                         {/* Left: Compact European Address Block */}
                         <div className="p-4 rounded-lg border border-gray-200 bg-gray-50/50 space-y-2.5">
                             <div className="flex items-center justify-between">
@@ -494,151 +523,138 @@ export function StopsTab({ mode, stops, setStops }: StopsTabProps) {
                                 )}
                             </div>
 
-                            {/* Country + Postal Code + City FIRST (Primary European workflow!) */}
                             <div className="flex gap-2">
-                                <select
-                                    disabled={!isEditing}
-                                    value={currentStop.country || 'RO'}
-                                    onChange={(e) => handleCountryChange(e.target.value)}
-                                    aria-label="Country"
-                                    className={`${inputClass} w-20 font-mono text-center px-1`}
-                                >
-                                    {EU_COUNTRIES.map((c) => (
-                                        <option key={c} value={c}>
-                                            {c}
-                                        </option>
-                                    ))}
-                                </select>
-                                <input
-                                    disabled={!isEditing}
-                                    type="text"
-                                    placeholder="Postal Code *"
-                                    aria-label="Postal Code"
-                                    value={currentStop.zip}
-                                    onChange={(e) => changeAddressKey({ zip: e.target.value })}
-                                    onBlur={() => currentStop.latitude == null && resolvePostalCode()}
-                                    onKeyDown={(e) => e.key === 'Enter' && resolvePostalCode()}
-                                    className={`${inputClass} w-32 font-mono`}
-                                />
-                                <input
-                                    disabled={!isEditing}
-                                    type="text"
-                                    placeholder="City *"
-                                    aria-label="City"
-                                    value={currentStop.city}
-                                    onChange={(e) => updateField('city', e.target.value)}
-                                    className={`${inputClass} flex-1`}
-                                />
+                                <Field label="Country *" error={issueFor('country')} className="w-[68px] shrink-0">
+                                    <select
+                                        disabled={!isEditing}
+                                        data-field={stopField(currentStop.id, 'country')}
+                                        value={currentStop.country || 'RO'}
+                                        onChange={(e) => handleCountryChange(e.target.value)}
+                                        aria-label="Country"
+                                        className={inputClass}
+                                    >
+                                        {EU_COUNTRIES.map((c) => (
+                                            <option key={c} value={c}>
+                                                {c}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </Field>
+                                <Field label="Postal code *" error={issueFor('zip')} className="w-[96px] shrink-0">
+                                    <input
+                                        disabled={!isEditing}
+                                        type="text"
+                                        data-field={stopField(currentStop.id, 'zip')}
+                                        aria-label="Postal Code"
+                                        value={currentStop.zip}
+                                        onChange={(e) => changeAddressKey({ zip: e.target.value })}
+                                        onBlur={() => currentStop.latitude == null && resolvePostalCode()}
+                                        onKeyDown={(e) => e.key === 'Enter' && resolvePostalCode()}
+                                        className={inputClass}
+                                    />
+                                </Field>
+                                <Field label="City *" error={issueFor('city')} className="flex-1">
+                                    <input
+                                        disabled={!isEditing}
+                                        type="text"
+                                        data-field={stopField(currentStop.id, 'city')}
+                                        aria-label="City"
+                                        value={currentStop.city}
+                                        onChange={(e) => updateField('city', e.target.value)}
+                                        className={inputClass}
+                                    />
+                                </Field>
                             </div>
 
-                            <input
-                                disabled={!isEditing}
-                                type="text"
-                                placeholder="Location / Company Name (optional for one-off stops)"
-                                aria-label="Location Name"
-                                className={inputClass}
-                                value={currentStop.name}
-                                onChange={(e) => updateField('name', e.target.value)}
-                            />
+                            <Field label="Company or location name">
+                                <input
+                                    disabled={!isEditing}
+                                    type="text"
+                                    placeholder="Optional for one-off stops"
+                                    aria-label="Location Name"
+                                    className={inputClass}
+                                    value={currentStop.name}
+                                    onChange={(e) => updateField('name', e.target.value)}
+                                />
+                            </Field>
 
                             <div className="grid grid-cols-3 gap-2">
-                                <input
-                                    disabled={!isEditing}
-                                    type="text"
-                                    placeholder="Address 1 — Street & No. *"
-                                    aria-label="Address 1"
-                                    className={`${inputClass} col-span-2`}
-                                    value={currentStop.address}
-                                    onChange={(e) => updateField('address', e.target.value)}
-                                />
-                                <input
-                                    disabled={!isEditing}
-                                    type="text"
-                                    placeholder="Address 2 (Ramp/Gate)"
-                                    aria-label="Address 2"
-                                    className={inputClass}
-                                    value={currentStop.address2 || ''}
-                                    onChange={(e) => updateField('address2', e.target.value)}
-                                />
+                                <Field label="Street and number *" error={issueFor('address')} className="col-span-2">
+                                    <input
+                                        disabled={!isEditing}
+                                        type="text"
+                                        data-field={stopField(currentStop.id, 'address')}
+                                        aria-label="Address 1"
+                                        className={inputClass}
+                                        value={currentStop.address}
+                                        onChange={(e) => updateField('address', e.target.value)}
+                                    />
+                                </Field>
+                                <Field label="Ramp / gate">
+                                    <input
+                                        disabled={!isEditing}
+                                        type="text"
+                                        aria-label="Address 2"
+                                        className={inputClass}
+                                        value={currentStop.address2 || ''}
+                                        onChange={(e) => updateField('address2', e.target.value)}
+                                    />
+                                </Field>
                             </div>
                         </div>
 
                         {/* Right: Compact Schedule & Site Contact */}
                         <div className="p-4 rounded-lg border border-gray-200 bg-gray-50/50 space-y-2.5">
-                            <span className={sectionTitle}>Time Window (dd/mm/yy HH:mm) &amp; Ramp Contact</span>
+                            <span className={sectionTitle}>Time Window &amp; Ramp Contact</span>
 
-                            <div className="flex items-center gap-2">
-                                <input
-                                    disabled={!isEditing}
-                                    type="text"
-                                    className={strictInputClass}
-                                    placeholder="From dd/mm/yy *"
-                                    value={currentStop.dateFrom}
-                                    onChange={(e) => updateField('dateFrom', e.target.value)}
-                                    onBlur={(e) => updateField('dateFrom', processDateShortcut(e.target.value))}
-                                />
-                                <input
-                                    disabled={!isEditing}
-                                    type="text"
-                                    className={`${strictInputClass} w-24`}
-                                    placeholder="HH:mm *"
-                                    value={currentStop.timeFrom}
-                                    onChange={(e) => updateField('timeFrom', e.target.value)}
-                                    onBlur={(e) => updateField('timeFrom', processTimeShortcut(e.target.value))}
-                                />
-                                <span className="text-gray-400 font-bold">→</span>
-                                <input
-                                    disabled={!isEditing}
-                                    type="text"
-                                    className={strictInputClass}
-                                    placeholder="Till dd/mm/yy"
-                                    value={currentStop.dateTill}
-                                    onChange={(e) => updateField('dateTill', e.target.value)}
-                                    onBlur={(e) => updateField('dateTill', processDateShortcut(e.target.value))}
-                                />
-                                <input
-                                    disabled={!isEditing}
-                                    type="text"
-                                    className={`${strictInputClass} w-24`}
-                                    placeholder="HH:mm"
-                                    value={currentStop.timeTill}
-                                    onChange={(e) => updateField('timeTill', e.target.value)}
-                                    onBlur={(e) => updateField('timeTill', processTimeShortcut(e.target.value))}
-                                />
+                            <div className="grid grid-cols-[1.35fr_1fr_1.35fr_1fr] gap-2">
+                                {SCHEDULE_FIELDS.map(({ field, label, placeholder, normalize }) => (
+                                    <Field key={field} label={label} error={issueFor(field)}>
+                                        <input
+                                            disabled={!isEditing}
+                                            type="text"
+                                            data-field={stopField(currentStop.id, field)}
+                                            aria-label={label}
+                                            className={strictInputClass}
+                                            placeholder={placeholder}
+                                            value={currentStop[field]}
+                                            onChange={(e) => updateField(field, e.target.value)}
+                                            onBlur={(e) => updateField(field, normalize(e.target.value))}
+                                        />
+                                    </Field>
+                                ))}
                             </div>
 
-                            <input
-                                disabled={!isEditing}
-                                type="text"
-                                placeholder="Contact Person / Ramp Office"
-                                className={inputClass}
-                                value={currentStop.contactName}
-                                onChange={(e) => updateField('contactName', e.target.value)}
-                            />
+                            <Field label="Contact person">
+                                <input
+                                    disabled={!isEditing}
+                                    type="text"
+                                    className={inputClass}
+                                    value={currentStop.contactName}
+                                    onChange={(e) => updateField('contactName', e.target.value)}
+                                />
+                            </Field>
 
                             <div className="grid grid-cols-2 gap-2">
-                                <div className="relative">
+                                <Field label="Phone">
                                     <input
                                         disabled={!isEditing}
-                                        type="text"
-                                        placeholder="Phone (+40...)"
-                                        className={`${inputClass} pr-8`}
+                                        type="tel"
+                                        placeholder="+40..."
+                                        className={inputClass}
                                         value={currentStop.phone}
                                         onChange={(e) => updateField('phone', e.target.value)}
                                     />
-                                    <Phone size={14} className="absolute right-2.5 top-2.5 text-gray-400" />
-                                </div>
-                                <div className="relative">
+                                </Field>
+                                <Field label="Email">
                                     <input
                                         disabled={!isEditing}
                                         type="text"
-                                        placeholder="Email"
-                                        className={`${inputClass} pr-8`}
+                                        className={inputClass}
                                         value={currentStop.email}
                                         onChange={(e) => updateField('email', e.target.value)}
                                     />
-                                    <Mail size={14} className="absolute right-2.5 top-2.5 text-gray-400" />
-                                </div>
+                                </Field>
                             </div>
                         </div>
                     </div>

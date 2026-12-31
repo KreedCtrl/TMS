@@ -10,8 +10,12 @@ export type GeneralNoteRow = { id: number; type: string; text: string };
 const REF_TYPES = ['CMR #', 'Pickup #', 'Delivery #', 'Customs MRN', 'Customer PO', 'Custom', ''];
 const NOTE_TYPES = ['Internal', 'Billing', 'Driver', 'Customer', 'Other'];
 
+import { FieldError } from './ui/Field';
+import type { IssueMap } from '../utils/orderValidation';
+
 interface GeneralTabProps {
     mode: string;
+    issues: IssueMap;
     onOpenFreight: () => void;
     onOpenEquipment: () => void;
     data: any;
@@ -24,6 +28,7 @@ interface GeneralTabProps {
 
 export function GeneralTab({
     mode,
+    issues,
     data,
     updateData,
     onOpenFreight,
@@ -86,9 +91,10 @@ export function GeneralTab({
                     </div>
 
                     <div className="grid grid-cols-4 gap-3">
-                        <div>
+                        <div className={issues.weight ? 'tms-invalid' : undefined}>
                             <label className={labelClass}>Weight (kg)</label>
                             <input
+                                data-field="weight"
                                 type="number"
                                 className={inputClass}
                                 min="0"
@@ -96,10 +102,12 @@ export function GeneralTab({
                                 onChange={(e) => updateData('weight', parseFloat(e.target.value) || 0)}
                                 disabled={!isEditing}
                             />
+                            <FieldError message={issues.weight} />
                         </div>
-                        <div>
+                        <div className={issues.pallets ? 'tms-invalid' : undefined}>
                             <label className={labelClass}>EUR Pallets</label>
                             <input
+                                data-field="pallets"
                                 type="number"
                                 className={inputClass}
                                 min="0"
@@ -107,10 +115,12 @@ export function GeneralTab({
                                 onChange={(e) => updateData('pallets', parseInt(e.target.value, 10) || 0)}
                                 disabled={!isEditing}
                             />
+                            <FieldError message={issues.pallets} />
                         </div>
-                        <div>
+                        <div className={issues.ldm ? 'tms-invalid' : undefined}>
                             <label className={labelClass}>LDM (m)</label>
                             <input
+                                data-field="ldm"
                                 type="number"
                                 step="0.1"
                                 className={inputClass}
@@ -120,10 +130,12 @@ export function GeneralTab({
                                 onChange={(e) => updateData('ldm', parseFloat(e.target.value) || 0)}
                                 disabled={!isEditing}
                             />
+                            <FieldError message={issues.ldm} />
                         </div>
-                        <div>
+                        <div className={issues.cases ? 'tms-invalid' : undefined}>
                             <label className={labelClass}>Colli / Pkgs</label>
                             <input
+                                data-field="cases"
                                 type="number"
                                 className={inputClass}
                                 min="0"
@@ -131,6 +143,7 @@ export function GeneralTab({
                                 onChange={(e) => updateData('cases', parseInt(e.target.value, 10) || 0)}
                                 disabled={!isEditing}
                             />
+                            <FieldError message={issues.cases} />
                         </div>
                     </div>
 

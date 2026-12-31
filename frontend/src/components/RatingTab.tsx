@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { Plus, Trash2, History, Route } from 'lucide-react';
 import type { OrderLogItem } from '../services/api';
+import { FieldError } from './ui/Field';
+import type { IssueMap } from '../utils/orderValidation';
 import { formatIsoToTms } from '../utils/scheduleShortcuts';
 
 export type RatingLineRow = { id: number; type?: string; description: string; amount: number };
@@ -76,6 +78,7 @@ interface RatingTabProps {
     mode: string;
     data: any;
     totalRouteKm: number;
+    issues: IssueMap;
     updateData: (field: string, value: any) => void;
     ratingCharges: RatingChargesData;
     setRatingCharges: (data: RatingChargesData) => void;
@@ -200,6 +203,7 @@ export function RatingTab({
     mode,
     data,
     totalRouteKm,
+    issues,
     updateData,
     ratingCharges,
     setRatingCharges,
@@ -310,6 +314,7 @@ export function RatingTab({
                         </label>
                         <div className="flex gap-1.5">
                             <input
+                                data-field="rateUnits"
                                 disabled={!isEditing || rateMethod === 'Flat Rate'}
                                 type="number"
                                 step="0.1"
@@ -328,6 +333,7 @@ export function RatingTab({
                                 </button>
                             )}
                         </div>
+                        <FieldError message={issues.rateUnits} />
                     </div>
 
                     <div className="md:col-span-1">
@@ -337,6 +343,7 @@ export function RatingTab({
                         <div className="relative">
                             <span className="absolute left-2.5 top-2 text-gray-500 font-bold text-xs">€</span>
                             <input
+                                data-field="rate"
                                 disabled={!isEditing}
                                 type="number"
                                 step="0.01"
@@ -345,6 +352,7 @@ export function RatingTab({
                                 onChange={(e) => updateData('rate', Number(e.target.value) || 0)}
                             />
                         </div>
+                        <FieldError message={issues.rate} />
                     </div>
 
                     <div className="md:col-span-2">

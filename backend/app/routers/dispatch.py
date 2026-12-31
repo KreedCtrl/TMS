@@ -30,16 +30,16 @@ def assign_order_to_power_unit(
     if not db_pu:
         raise HTTPException(status_code=404, detail="Power Unit not found.")
     if (db_pu.status or "ACTIVE").upper() == "INACTIVE":
-        raise HTTPException(status_code=422, detail="Power Unit-ul selectat este INACTIVE și nu poate prelua comenzi.")
+        raise HTTPException(status_code=422, detail="The selected power unit is INACTIVE and cannot take orders.")
     if db_order.is_hold:
         raise HTTPException(
             status_code=422,
-            detail=f"Comanda #{db_order.order_number} este pe ON HOLD ({db_order.hold_reason or 'fără motiv'}) și nu poate fi alocată.",
+            detail=f"Order #{db_order.order_number} is on hold ({db_order.hold_reason or 'no reason given'}) and cannot be assigned.",
         )
     if db_order.status in {"DELIVERED", "VOID"}:
         raise HTTPException(
             status_code=422,
-            detail=f"Nu se poate aloca o unitate unei comenzi cu status {db_order.status}.",
+            detail=f"A unit cannot be assigned to an order with status {db_order.status}.",
         )
 
     truck = db.query(models.DbTruck).filter(models.DbTruck.id == db_pu.truck_id).first()
@@ -86,12 +86,12 @@ def dispatch_order(order_id: int, db: Session = Depends(get_db)):
     if db_order.is_hold:
         raise HTTPException(
             status_code=422,
-            detail=f"Comanda #{db_order.order_number} este pe ON HOLD ({db_order.hold_reason or ''}) și nu poate fi dispecerizată.",
+            detail=f"Order #{db_order.order_number} is on hold ({db_order.hold_reason or 'no reason given'}) and cannot be dispatched.",
         )
     if not db_order.truck:
-        raise HTTPException(status_code=422, detail="Alocați un Power Unit înainte de dispatch.")
+        raise HTTPException(status_code=422, detail="Assign a power unit before dispatching.")
     if db_order.status in {"VOID", "DELIVERED"}:
-        raise HTTPException(status_code=422, detail=f"Nu se poate dispeceriza o comandă cu status {db_order.status}.")
+        raise HTTPException(status_code=422, detail=f"An order with status {db_order.status} cannot be dispatched.")
 
     ensure_no_other_active_trip(db, db_order.truck, db_order.id)
     db_order.status = "IN PROGRESS"
@@ -120,12 +120,12 @@ def unassign_order_from_fleet(order_id: int, db: Session = Depends(get_db)):
     if db_order.status in {"DELIVERED", "VOID"}:
         raise HTTPException(
             status_code=422,
-            detail=f"Comanda #{db_order.order_number} este {db_order.status} și nu poate fi dezalocată.",
+            detail=f"Order #{db_order.order_number} is {db_order.status} and cannot be unassigned.",
         )
     if any(s.actual_in or s.actual_out for s in db_order.stops):
         raise HTTPException(
             status_code=422,
-            detail="Comanda are deja timpi reali (Actual In/Out) înregistrați pe opriri. Ștergeți timpii reali din Dispatch Console înainte de Unassign.",
+            detail="This order has recorded arrival or departure times. Clear them in the Dispatch Console before unassigning the unit.",
         )
 
     prev_truck = db_order.truck
@@ -161,10 +161,10 @@ def update_stop_actuals(stop_id: int, payload: schemas.StopActualsUpdate, db: Se
     if db_order.is_hold:
         raise HTTPException(
             status_code=422,
-            detail=f"Comanda #{db_order.order_number} este pe ON HOLD și nu permite actualizarea execuției.",
+            detail=f"Order #{db_order.order_number} is on hold, so stop times cannot be updated.",
         )
     if db_order.status == "VOID":
-        raise HTTPException(status_code=422, detail="Comanda este VOID și nu permite actualizarea execuției.")
+        raise HTTPException(status_code=422, detail="This order is VOID, so stop times cannot be updated.")
 
     order_stops = (
         db.query(models.Stop)
@@ -189,7 +189,7 @@ def update_stop_actuals(stop_id: int, payload: schemas.StopActualsUpdate, db: Se
     if new_out and not new_in:
         raise HTTPException(
             status_code=422,
-            detail="Nu puteți seta timpul de plecare (Actual Out) fără timpul de sosire (Actual In).",
+            detail="Record the arrival (Actual In) before the departure (Actual Out).",
         )
 
     # Enforce chronological consistency on the same stop
@@ -199,7 +199,7 @@ def update_stop_actuals(stop_id: int, payload: schemas.StopActualsUpdate, db: Se
         if dt_in and dt_out and dt_out < dt_in:
             raise HTTPException(
                 status_code=422,
-                detail=f"Actual Out ({new_out}) nu poate fi cronologic înainte de Actual In ({new_in}).",
+                detail=f"Actual Out ({new_out}) cannot be earlier than Actual In ({new_in}).",
             )
 
     # Enforce sequential execution across stops
@@ -208,14 +208,14 @@ def update_stop_actuals(stop_id: int, payload: schemas.StopActualsUpdate, db: Se
         if not prev_stop.actual_out:
             raise HTTPException(
                 status_code=422,
-                detail=f"Stopul anterior (#{prev_stop.sequence} {prev_stop.city}) nu are completat 'Actual Out'.",
+                detail=f"The previous stop (#{prev_stop.sequence} {prev_stop.city}) has no Actual Out.",
             )
         dt_prev_out = parse_tms_datetime(prev_stop.actual_out)
         dt_curr_in = parse_tms_datetime(new_in)
         if dt_prev_out and dt_curr_in and dt_curr_in < dt_prev_out:
             raise HTTPException(
                 status_code=422,
-                detail=f"Actual In ({new_in}) la Stop #{db_stop.sequence} nu poate fi înaintea plecării de la Stop #{prev_stop.sequence} ({prev_stop.actual_out}).",
+                detail=f"Actual In ({new_in}) at stop #{db_stop.sequence} cannot be earlier than the departure from stop #{prev_stop.sequence} ({prev_stop.actual_out}).",
             )
 
     # Prevent clearing Actual Out if a subsequent stop already started
@@ -224,11 +224,11 @@ def update_stop_actuals(stop_id: int, payload: schemas.StopActualsUpdate, db: Se
         if next_stop.actual_in or next_stop.actual_out:
             raise HTTPException(
                 status_code=422,
-                detail=f"Nu puteți șterge Actual Out la Stop #{db_stop.sequence} deoarece Stop #{next_stop.sequence} are deja timpi înregistrați.",
+                detail=f"Actual Out at stop #{db_stop.sequence} cannot be cleared because stop #{next_stop.sequence} already has recorded times.",
             )
 
     if (new_in or new_out) and not db_order.truck:
-        raise HTTPException(status_code=422, detail="Alocați un camion înainte de a înregistra timpii reali.")
+        raise HTTPException(status_code=422, detail="Assign a truck before recording stop times.")
 
     db_stop.actual_in = new_in
     db_stop.actual_out = new_out
@@ -255,7 +255,7 @@ def update_stop_actuals(stop_id: int, payload: schemas.StopActualsUpdate, db: Se
     if prev_status == "DELIVERED" and db_order.status != "DELIVERED" and db_order.invoice_status != "UNBILLABLE":
         raise HTTPException(
             status_code=422,
-            detail=f"Livrarea nu poate fi anulată: comanda are statusul de facturare {db_order.invoice_status}.",
+            detail=f"The delivery cannot be undone because the invoice status is {db_order.invoice_status}.",
         )
     if db_order.status == "IN PROGRESS" and prev_status != "IN PROGRESS":
         with db.no_autoflush:

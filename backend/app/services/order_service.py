@@ -36,7 +36,7 @@ def validate_hold_rules(
         if not reason:
             raise HTTPException(
                 status_code=422,
-                detail="Hold Reason este obligatoriu atunci când comanda este pusă pe ON HOLD.",
+                detail="A hold reason is required to put an order on hold.",
             )
         return True, reason, (hold_by or actor or "Admin")
     return False, None, None
@@ -55,15 +55,15 @@ def normalize_and_validate_stops(stops: List[schemas.StopCreate]) -> List[schema
     if len(stops) < 2:
         raise HTTPException(
             status_code=422,
-            detail="Comanda trebuie să conțină cel puțin 2 opriri (minim 1 PU și 1 DEL).",
+            detail="An order needs at least two stops: one pickup (PU) and one delivery (DEL).",
         )
 
     first_type = _canonical_stop_type(stops[0].stopType)
     last_type = _canonical_stop_type(stops[-1].stopType)
     if first_type != "PU":
-        raise HTTPException(status_code=422, detail="Prima oprire din rută trebuie să fie de tip Pickup (PU).")
+        raise HTTPException(status_code=422, detail="The first stop must be a pickup (PU).")
     if last_type != "DEL":
-        raise HTTPException(status_code=422, detail="Ultima oprire din rută trebuie să fie de tip Delivery (DEL).")
+        raise HTTPException(status_code=422, detail="The last stop must be a delivery (DEL).")
 
     normalized: List[schemas.StopCreate] = []
     prev_lat: Optional[float] = None
@@ -73,7 +73,7 @@ def normalize_and_validate_stops(stops: List[schemas.StopCreate]) -> List[schema
     for idx, stop in enumerate(stops, start=1):
         stype = _canonical_stop_type(stop.stopType)
         if stype not in {"PU", "DEL", "SPLIT-PU", "SPLIT-DROP"}:
-            raise HTTPException(status_code=422, detail=f"Stop #{idx}: tip invalid '{stype}'.")
+            raise HTTPException(status_code=422, detail=f"Stop #{idx}: invalid type '{stype}'.")
 
         label = f"Stop #{idx} ({stype})"
         date_from = normalize_date_str(stop.dateFrom, f"{label} Date From", required=True)
@@ -90,13 +90,13 @@ def normalize_and_validate_stops(stops: List[schemas.StopCreate]) -> List[schema
             if dt_from and dt_till and dt_till < dt_from:
                 raise HTTPException(
                     status_code=422,
-                    detail=f"{label}: Data/Ora 'Till' ({date_till} {time_till or ''}) nu poate fi înainte de 'From' ({date_from} {time_from}).",
+                    detail=f"{label}: 'Till' ({date_till} {time_till or ''}) cannot be earlier than 'From' ({date_from} {time_from}).",
                 )
 
         if prev_start and dt_till and dt_till < prev_start:
             raise HTTPException(
                 status_code=422,
-                detail=f"{label}: programarea se încheie înainte să înceapă Stop #{idx - 1}.",
+                detail=f"{label}: this window ends before stop #{idx - 1} starts.",
             )
         prev_start = dt_from
 
@@ -118,7 +118,7 @@ def normalize_and_validate_stops(stops: List[schemas.StopCreate]) -> List[schema
         if not city:
             raise HTTPException(
                 status_code=422,
-                detail=f"{label}: Orașul (City) este obligatoriu dacă codul poștal '{country}-{zip_code}' nu este în nomenclator.",
+                detail=f"{label}: enter the city, because postal code '{country}-{zip_code}' is not in the lookup list.",
             )
 
         # Always derived from coordinates; 0 means the distance is unknown
@@ -292,6 +292,6 @@ def sync_order_stops_in_place(
             if old_stop.actual_in or old_stop.actual_out:
                 raise HTTPException(
                     status_code=422,
-                    detail=f"Nu puteți șterge Stop #{old_stop.sequence} ({old_stop.city}) deoarece are deja timpi reali (Actual In/Out) înregistrați.",
+                    detail=f"Stop #{old_stop.sequence} ({old_stop.city}) has recorded times and cannot be deleted.",
                 )
             db.delete(old_stop)

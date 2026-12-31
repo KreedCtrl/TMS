@@ -391,3 +391,74 @@ th[aria-sort="descending"] .tms-sort-icon {
     transition: none;
   }
 }
+
+/* =========================================================================
+   ORDER ENTRY: modul VIEW se citește ca un document, nu ca un formular blocat
+   ========================================================================= */
+.tms-view.tms-view :is(input, select):is(:disabled, :read-only):not([type="checkbox"]) {
+  appearance: none;
+  background: transparent !important;
+  border-color: transparent transparent var(--border-subtle) !important;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--text-primary) !important;
+  opacity: 1;
+  padding-inline: 0;
+  cursor: text;
+}
+.tms-view.tms-view td.p-0 :is(input, select):disabled {
+  padding-inline: 0.625rem !important;
+  border-color: transparent !important;
+}
+.tms-view.tms-view input.pl-6:disabled {
+  padding-left: 1.5rem !important;
+}
+.tms-view.tms-view input[type="number"] {
+  -moz-appearance: textfield;
+}
+.tms-view input::placeholder {
+  color: transparent !important;
+}
+/* În VIEW un buton dezactivat ține doar de editare. */
+.tms-view button:disabled {
+  display: none;
+}
+
+/* Câmp cu eroare la salvare */
+.tms-invalid.tms-invalid :is(input, select) {
+  border-color: #dc2626 !important;
+  box-shadow: 0 0 0 1px #dc2626;
+}
+
+/* =========================================================================
+   TIPĂRIRE: dacă există o zonă .tms-print-area, se tipărește numai ea
+   ========================================================================= */
+@media print {
+  @page {
+    size: A4;
+    margin: 10mm;
+  }
+  *:has(.tms-print-area) {
+    position: static !important;
+    display: block !important;
+    overflow: visible !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+  }
+  *:has(.tms-print-area) > :not(:has(.tms-print-area)):not(.tms-print-area) {
+    display: none !important;
+  }
+  .tms-print-area {
+    max-width: none !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
